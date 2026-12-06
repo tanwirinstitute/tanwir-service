@@ -1,32 +1,38 @@
 /**
- * Server-side client for the api service's cached admin data
- * (api/src/lib/adminData.ts). The api is the only reader of the admin
- * collections; the browser reaches it through admin's own session-gated
- * /api/data routes, so SYNC_API_TOKEN never leaves the server.
+ * Server-side client for the api service, which owns every Firestore and
+ * Squarespace call (api/src). Admin's server only uses it for what has to
+ * happen before the browser can call the api itself: the login allow-list
+ * check and server-rendered pages. Authenticates with SYNC_API_TOKEN, which
+ * never leaves this server.
  */
 const API_URL = (process.env.TANWIR_API_URL || "https://api.tanwir.institute").replace(/\/$/, "");
 
-export async function callTanwirApi(path: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
-  const token = process.env.SYNC_API_TOKEN;
-  if (!token) throw new Error("SYNC_API_TOKEN is not set");
-  return fetch(`${API_URL}${path}`, {
-    method: init.method ?? "GET",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    cache: "no-store",
-  });
+export class TanwirApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
 }
 
-/**
- * Tells the api to reload datasets after a sync wrote to Firestore. Never
- * throws: a failed reload only leaves the cache stale until the next one,
- * which shouldn't fail the sync that already succeeded.
- */
-export async function reloadAdminData(datasets: string[]): Promise<void> {
-  try {
-    const response = await callTanwirApi("/api/admin-data/reload", { method: "POST", body: { datasets } });
-    if (!response.ok) console.error(`Admin data reload failed: ${response.status} ${await response.text()}`);
-  } catch (error) {
-    console.error("Admin data reload failed:", error);
+/** Calls the api with the service token; resolves to the JSON body or throws TanwirApiError. */
+export async function callTanwirApi<T>(path: string): Promise<T> {
+  const token = process.env.SYNC_API_TOKEN;
+  if (!token) throw new Error("SYNC_API_TOKEN is not set");
+  const response = await fetch(`${API_URL}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  const json = await response.json().catch(() => null);
+  if (!response.ok || !json?.success) {
+    throw new TanwirApiError(json?.message ?? `Tanwir API responded ${response.status}`, response.status);
   }
+  return json as T;
+}
+
+/** Whether `uid` is in authorizedUsers/ (checked by the api). */
+export async function isAuthorizedAdmin(uid: string): Promise<boolean> {
+  const { authorized } = await callTanwirApi<{ authorized: boolean }>(`/api/auth/authorized/${encodeURIComponent(uid)}`);
+  return authorized;
 }

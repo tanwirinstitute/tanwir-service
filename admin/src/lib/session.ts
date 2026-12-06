@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
-import { getAdminAuth, getDb } from "@/lib/firebase";
+import { getAdminAuth } from "@/lib/firebase";
+import { isAuthorizedAdmin } from "@/server/tanwirApi";
 
 /**
  * Name of the httpOnly session cookie. `__session` is the one cookie name
@@ -33,8 +34,7 @@ export const verifySession = cache(async (): Promise<AdminSession | null> => {
     // checkRevoked: true also rejects the cookie right after a sign-out /
     // token revocation, not just on expiry.
     const decoded = await getAdminAuth().verifySessionCookie(cookie, true);
-    const authorized = await getDb().collection("authorizedUsers").doc(decoded.uid).get();
-    if (!authorized.exists) return null;
+    if (!(await isAuthorizedAdmin(decoded.uid))) return null;
 
     return {
       uid: decoded.uid,

@@ -6,8 +6,9 @@ import Link from "next/link";
 import SignOutButton from "../SignOutButton";
 import { buildTanwirQrSvg, tanwirQrPng } from "./tanwirQr";
 import QrDesignEditor, { resolveQrLogo } from "./QrDesignEditor";
-import { DEFAULT_QR_DESIGN, type QrDesign } from "@/lib/qrDesign";
-import type { QrLinkRecord } from "@/server/qrLinks";
+import { DEFAULT_QR_DESIGN, type QrDesign } from "@tanwir/shared/qrDesign";
+import type { QrLinkRecord } from "@tanwir/shared/types/qr";
+import { apiFetch } from "@/lib/tanwirApiClient";
 
 /* --- Icons: hand-rolled inline SVGs (no icon-font/emoji, no extra dependency) --- */
 
@@ -91,7 +92,7 @@ interface ApiResponse {
 }
 
 async function callApi(path: string, init?: RequestInit): Promise<ApiResponse> {
-  const response = await fetch(path, init);
+  const response = await apiFetch(path, init);
   let body: ApiResponse;
   try {
     body = (await response.json()) as ApiResponse;

@@ -16,7 +16,7 @@ import {
   type QrDesign,
   type QrFrameStyle,
   type QrPatternStyle,
-} from "@/lib/qrDesign";
+} from "@tanwir/shared/qrDesign";
 
 /* --- Icons: hand-rolled inline SVGs, matching the console's set --- */
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
+import { authenticateUser } from "@/lib/auth";
 import { refreshRow } from "@/lib/adminData";
 import { getDb } from "@/lib/firebase";
 import { fromWire } from "@/lib/wire";
@@ -13,8 +13,8 @@ const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
  * scholarships dataset and notifies open admin tabs.
  */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const unauthorized = requireAuth(request);
-  if (unauthorized) return unauthorized;
+  const caller = await authenticateUser(request);
+  if (caller instanceof NextResponse) return caller;
 
   const { id } = await params;
   const body = await request.json().catch(() => null);

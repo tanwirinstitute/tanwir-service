@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/session";
-import { findLapsedPaymentPlans, type LapsedPlansReport } from "@/server/lapsedPlans";
+import { callTanwirApi } from "@/server/tanwirApi";
+import type { LapsedPlansReport } from "@tanwir/shared/types/lapsedPlans";
 import LapsedPlansClient from "./LapsedPlansClient";
 
 // Reads the session cookie, so it can never be statically cached.
@@ -13,9 +14,9 @@ export const metadata: Metadata = {
 };
 
 /**
- * Rendered on the server rather than from Firestore like the other modules:
- * courseSync only stores an enrollment's first installment, so the full
- * payment history has to come live from the Squarespace Orders API.
+ * Rendered on the server from the api's /api/lapsed-plans, which builds the
+ * report live from the Squarespace Orders API (courseSync only stores an
+ * enrollment's first installment, so the full payment history isn't cached).
  */
 export default async function LapsedPlansPage() {
   const session = await verifySession();
@@ -26,7 +27,7 @@ export default async function LapsedPlansPage() {
   let report: LapsedPlansReport | null = null;
   let error: string | null = null;
   try {
-    report = await findLapsedPaymentPlans();
+    ({ report } = await callTanwirApi<{ report: LapsedPlansReport }>("/api/lapsed-plans"));
   } catch (err) {
     console.error("Failed to build lapsed payment plans report:", err);
     error = (err as Error).message;

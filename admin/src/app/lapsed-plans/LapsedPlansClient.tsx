@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import SignOutButton from "../SignOutButton";
 import { downloadBlob } from "../dashboard/exportAttendance";
-import type { LapsedPlan, LapsedPlansReport } from "@/server/lapsedPlans";
+import type { LapsedPlan, LapsedPlansReport } from "@tanwir/shared/types/lapsedPlans";
 
 function formatMoney(value: number): string {
   return value.toLocaleString(undefined, { style: "currency", currency: "USD" });

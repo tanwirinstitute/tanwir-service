@@ -9,7 +9,7 @@ import { Timestamp } from "firebase/firestore";
 import { useAdminDataset } from "@/lib/adminDataClient";
 import { getClientAuth } from "@/lib/firebaseClient";
 import SignOutButton from "../SignOutButton";
-import type { ContactRecord, ContactSource } from "@/types/contact";
+import type { ContactRecord, ContactSource } from "@tanwir/shared/types/contact";
 
 type ContactWithId = ContactRecord & { id: string };
 type SourceFilter = "all" | ContactSource;

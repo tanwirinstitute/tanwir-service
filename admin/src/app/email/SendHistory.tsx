@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { apiFetch } from "@/lib/tanwirApiClient";
 
 interface HistoryRecipient {
   email: string;
@@ -55,7 +56,7 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
 
   // State-free fetch; callers own the loading/error state around it.
   const fetchSends = useCallback(async (): Promise<SendSummary[]> => {
-    const res = await fetch("/api/email/history");
+    const res = await apiFetch("/api/email/history");
     const data = await res.json();
     if (!res.ok || !data.success) throw new Error(data.message || `Request failed (${res.status})`);
     return data.sends as SendSummary[];
@@ -103,7 +104,7 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
     setRetrying(true);
     setRetryError(null);
     try {
-      const res = await fetch("/api/email/retry", {
+      const res = await apiFetch("/api/email/retry", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sendId: retryTarget.id }),

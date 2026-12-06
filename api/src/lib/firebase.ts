@@ -1,4 +1,5 @@
 import { applicationDefault, cert, getApps, initializeApp, type Credential } from "firebase-admin/app";
+import { getAuth, type Auth } from "firebase-admin/auth";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 function buildCredential(): Credential {
@@ -25,3 +26,7 @@ export function getDb(): Firestore {
   return getFirestore();
 }
 
+export function getAdminAuth(): Auth {
+  ensureInitialized();
+  return getAuth();
+}

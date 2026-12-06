@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { trace } from "@opentelemetry/api";
-import { getAdminAuth, getDb } from "@/lib/firebase";
+import { getAdminAuth } from "@/lib/firebase";
+import { isAuthorizedAdmin } from "@/server/tanwirApi";
 import { SESSION_COOKIE_NAME, SESSION_MAX_AGE_MS } from "@/lib/session";
 import { loginCounter } from "@/lib/telemetry";
 
@@ -14,9 +15,10 @@ function tagSpanWithUser(uid: string, email: string | undefined) {
 /**
  * POST { idToken } — called by the login page right after a Google popup
  * sign-in. Verifies the ID token, confirms the uid is in authorizedUsers/,
- * then mints a Firebase session cookie and sets it httpOnly. DELETE clears it
- * (sign out). The dashboard's actual data access is enforced by
- * firestore.rules; this cookie only gates the server-rendered /dashboard page.
+ * (asked of the api, which owns all Firestore access), then mints a Firebase
+ * session cookie and sets it httpOnly. DELETE clears it (sign out). Data
+ * access itself is enforced by the api, which checks the browser's Firebase
+ * ID token on every call; this cookie only gates the server-rendered pages.
  *
  * Every attempt is recorded on `admin.login` (outcome-tagged, so it stays a
  * dashboard-friendly counter) and, on success, `enduser.id`/`enduser.email`
@@ -42,8 +44,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "invalid_id_token" }, { status: 401 });
   }
 
-  const authorized = await getDb().collection("authorizedUsers").doc(uid).get();
-  if (!authorized.exists) {
+  let authorized: boolean;
+  try {
+    authorized = await isAuthorizedAdmin(uid);
+  } catch (error) {
+    console.error("authorizedUsers check via api failed:", error);
+    loginCounter.add(1, { outcome: "authorization_check_failed" });
+    return NextResponse.json({ error: "authorization_check_failed" }, { status: 502 });
+  }
+  if (!authorized) {
     loginCounter.add(1, { outcome: "not_authorized" });
     tagSpanWithUser(uid, email);
     return NextResponse.json({ error: "not_authorized" }, { status: 403 });

@@ -1,4 +1,4 @@
-import { courseLabelParts } from "@/lib/courseDisplay";
+import { courseLabelParts } from "@tanwir/shared/courseDisplay";
 import { semesterRank } from "@/lib/courseSessions";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 

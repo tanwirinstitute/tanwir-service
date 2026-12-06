@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveQrLink } from "@/server/qrLinks";
+import { callTanwirApi } from "@/server/tanwirApi";
 
 /**
  * Public scan endpoint for dynamic QR codes — the URL printed inside every
@@ -21,9 +21,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
 
   let targetUrl: string | null = null;
   try {
-    targetUrl = await resolveQrLink(slug.toLowerCase());
+    ({ targetUrl } = await callTanwirApi<{ targetUrl: string | null }>(
+      `/api/qr-codes/${encodeURIComponent(slug.toLowerCase())}/resolve`
+    ));
   } catch (error) {
-    // On a Firestore outage still send the scanner somewhere useful.
+    // On an api/Firestore outage still send the scanner somewhere useful.
     console.error(`Failed to resolve QR link "${slug}":`, error);
   }
 

@@ -9,7 +9,7 @@ import { useAdminDataset } from "@/lib/adminDataClient";
 import { getClientAuth } from "@/lib/firebaseClient";
 import SignOutButton from "../SignOutButton";
 import { downloadBlob } from "../dashboard/exportAttendance";
-import type { EventRegistrationRecord } from "@/types/event";
+import type { EventRegistrationRecord } from "@tanwir/shared/types/event";
 
 type RegistrationWithId = EventRegistrationRecord & { id: string };
 

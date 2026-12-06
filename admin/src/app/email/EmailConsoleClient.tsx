@@ -6,7 +6,8 @@ import Link from "next/link";
 import SignOutButton from "../SignOutButton";
 import RichTextEditor from "./RichTextEditor";
 import SendHistory from "./SendHistory";
-import type { CourseCatalogEntry, EventCatalogEntry, SectionCatalogEntry } from "@/server/recipients";
+import type { CourseCatalogEntry, EventCatalogEntry, SectionCatalogEntry } from "@tanwir/shared/types/email";
+import { apiFetch } from "@/lib/tanwirApiClient";
 
 interface Recipient {
   email: string;
@@ -166,7 +167,7 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
 
     const timeout = setTimeout(async () => {
       try {
-        const res = await fetch("/api/email/recipients", {
+        const res = await apiFetch("/api/email/recipients", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ audience: buildAudience() }),
@@ -196,7 +197,7 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
     setTestStatus("sending");
     setTestError(null);
     try {
-      const res = await fetch("/api/email/send-test", {
+      const res = await apiFetch("/api/email/send-test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ subject, bodyHtml }),
@@ -234,7 +235,7 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
           : { email: r.email, name: r.name, status: "sent" }
       );
       try {
-        const res = await fetch("/api/email/history", {
+        const res = await apiFetch("/api/email/history", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ subject, bodyHtml, audienceLabel: label, recipients: payload }),
@@ -261,7 +262,7 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
 
     for (const batch of batches) {
       try {
-        const res = await fetch("/api/email/send-blast", {
+        const res = await apiFetch("/api/email/send-blast", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ subject, bodyHtml, recipients: batch }),

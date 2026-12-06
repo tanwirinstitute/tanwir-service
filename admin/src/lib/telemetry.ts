@@ -15,32 +15,5 @@ export const loginCounter = meter.createCounter("admin.login", {
   description: "POST /api/auth/session outcomes",
 });
 
-/** Squarespace course-sync runs (cron + manual), tagged with the outcome. */
-export const syncRunCounter = meter.createCounter("admin.course_sync.run", {
-  description: "POST /api/sync-courses invocations",
-});
-
-/** Course docs written per successful sync run — chart the rate to see
- * enrollment activity, or a flatline to spot a broken cron. */
-export const syncCoursesWritten = meter.createHistogram("admin.course_sync.courses_written", {
-  description: "Course records written in one sync run",
-});
-
-/**
- * Email Console blast batches handed to the emailer service, tagged with the
- * outcome. Pairs with the emailer's own per-recipient `email.gmail.send`
- * counter — this is the admin-side view (did the batch call succeed at all).
- */
-export const blastBatchCounter = meter.createCounter("admin.email.blast_batch", {
-  description: "Batches sent via POST /api/email/send-blast",
-});
-
-/** Contact warehouse sync runs (currently: students -> contacts), tagged with the outcome. */
-export const contactSyncRunCounter = meter.createCounter("admin.contact_sync.run", {
-  description: "POST /api/sync-contacts invocations",
-});
-
-/** Contact docs written per successful sync run. */
-export const contactSyncContactsWritten = meter.createHistogram("admin.contact_sync.contacts_written", {
-  description: "Contact records written in one sync run",
-});
+// Course/contact sync and Email Console metrics moved to the api service
+// (api/src/lib/telemetry.ts) along with the code they measure.

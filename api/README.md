@@ -2,6 +2,28 @@
 
 Internal APIs for Tanwir Institute. Deployed at `api.tanwir.institute`, reached through the root gateway's subdomain proxy.
 
+## Admin data, syncs, Email Console, QR links
+
+This service owns every Firestore and Squarespace call for the admin dashboard (`../admin`, which is UI only). Two kinds of caller:
+
+- **Service** — `Authorization: Bearer $SYNC_API_TOKEN` (GitHub cron, admin's server).
+- **Signed-in admin** — `Authorization: Bearer <Firebase ID token>` straight from the admin browser; verified and checked against `authorizedUsers/{uid}` (cached 5 min per instance) in `src/lib/auth.ts`. CORS for the admin origin is in `src/proxy.ts` (`ADMIN_ORIGINS`).
+
+| Endpoint | Caller | What |
+|---|---|---|
+| `GET /api/admin-data/{dataset}` | either | Cached students / courses / scholarships / contacts / eventRegistrations (`src/lib/adminData.ts`, Netlify Blobs) |
+| `POST /api/admin-data/courses/pickup` | either | Toggle one session's materials pickup |
+| `PATCH /api/admin-data/scholarships/{id}` | admin | Save changed scholarship fields |
+| `POST /api/admin-data/reload` | service | Reload datasets from Firestore |
+| `POST /api/sync/courses`, `POST /api/sync/contacts` | service | Squarespace course sync (cron), contact warehouse sync |
+| `GET /api/lapsed-plans` | either | Missed payment-plan installments (live from Squarespace) |
+| `GET /api/email/catalog`, `POST /api/email/{recipients,send-test,send-blast,retry}`, `GET/POST /api/email/history` | admin (catalog: either) | Email Console backend |
+| `GET/POST /api/qr-codes`, `PATCH/DELETE /api/qr-codes/{slug}` | admin | QR link management |
+| `GET /api/qr-codes/{slug}/resolve` | service | Scan-time lookup for admin's public `/qr/{slug}` redirect |
+| `GET /api/auth/authorized/{uid}` | service | Admin login allow-list check |
+
+Cached datasets are one JSON blob each, loaded from Firestore on a miss. Writes re-read only the changed doc and swap it in (conditional on the blob's etag, so concurrent saves can't drop each other), then bump that dataset's counter in `cacheVersions/admin`. Open admin tabs listen to that one doc and refetch. Syncs reload only the datasets they changed.
+
 ## Squarespace discount codes
 
 `POST /api/discount-codes` generates a code and creates a matching live, redeemable promo code via Squarespace's Commerce Discounts API (site-wide, percentage-off, one use per customer). It applies to subscription products and every payment-plan installment by default (`subscriptionOptions`/`paymentPlanOptions` both `ALL_PAYMENTS`), not just one-time, full-price checkouts — a financial aid award shouldn't only cover the first installment.

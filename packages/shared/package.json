@@ -2,10 +2,12 @@
   "name": "@tanwir/shared",
   "version": "1.0.0",
   "private": true,
-  "description": "Code shared by the admin, api and emailer apps. Shipped as TypeScript source; Turbopack transpiles workspace packages automatically.",
+  "description": "Code shared by the admin, api and emailer apps: auth/otel helpers, Firestore record types, and pure course/term/pricing/QR logic. Shipped as TypeScript source; Turbopack transpiles workspace packages automatically.",
   "exports": {
     "./auth": "./src/auth.ts",
-    "./otel": "./src/otel.ts"
+    "./otel": "./src/otel.ts",
+    "./types/*": "./src/types/*.ts",
+    "./*": "./src/*.ts"
   },
   "dependencies": {
     "@opentelemetry/api": "1.9.1",

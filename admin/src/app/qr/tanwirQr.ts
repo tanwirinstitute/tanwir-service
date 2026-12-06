@@ -7,7 +7,7 @@ import {
   type QrCornerFrameStyle,
   type QrDesign,
   type QrPatternStyle,
-} from "@/lib/qrDesign";
+} from "@tanwir/shared/qrDesign";
 
 /**
  * Renders a branded Tanwir QR as a standalone SVG string, styled by a

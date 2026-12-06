@@ -2,9 +2,18 @@
 
 Internal ops app for Tanwir Institute. Deployed at `admin.tanwir.institute`, reached through the root gateway's subdomain proxy.
 
+## Architecture: UI only, data through the api
+
+Admin never touches Firestore or Squarespace. Every read and write goes through the api service (`../api`, `api.tanwir.institute`):
+
+- **Browser → api directly**, with the signed-in admin's Firebase ID token (`src/lib/tanwirApiClient.ts`). The api verifies the token and `authorizedUsers/{uid}` on every call, and allows this origin via CORS (`ADMIN_ORIGINS`).
+- **Cached datasets** (students, courses, scholarships, contacts, eventRegistrations): the api keeps each one in Netlify Blobs and patches it on writes. Screens load them with `useAdminDataset` (`src/lib/adminDataClient.ts`) and listen to one Firestore doc, `cacheVersions/admin`, whose per-dataset counter the api bumps after every write or sync. That's the only browser Firestore read: one doc read per change, instead of a full collection read per tab.
+- **Admin's server** only handles the login session cookie (Firebase Auth) and two server-rendered pages (`/email`, `/lapsed-plans`). It asks the api with `SYNC_API_TOKEN` (`src/server/tanwirApi.ts`), including the `authorizedUsers` check at login.
+- **Moved to the api (Dec 2026):** course/contact syncs, lapsed plans, the Email Console backend (audiences, sending, history, retry) and QR links. The sections below still describe how they behave; their code now lives under `../api/src/server`.
+
 ## Squarespace course sync
 
-`POST /api/sync-courses` pulls Squarespace orders modified since the last successful run, and for each course line item writes a course record to `students/{email}/courses/{lineItemId}` in Firestore. No account/login is created — Squarespace accounts handle that now, so this is purely enrollment tracking.
+`POST https://api.tanwir.institute/api/sync/courses` (api service) pulls Squarespace orders modified since the last successful run, and for each course line item writes a course record to `students/{email}/courses/{lineItemId}` in Firestore. No account/login is created — Squarespace accounts handle that now, so this is purely enrollment tracking.
 
 - **Course filter**: only `SERVICE` and `PAYWALL_PRODUCT` line items are treated as courses (both have carried real course purchases in production). Everything else (e.g. `PHYSICAL_PRODUCT` merch) is skipped.
 - **Events**: some products are one-off events sold the same way as courses. They're kept out of students' courses and written to `eventRegistrations/{lineItemId}` instead (shown on `/events`). An event product must carry the **`events` product tag** in Squarespace — the "Events" store category alone isn't enough, since no Squarespace API exposes categories — and the API key needs the **Products** read permission (the sync fails loudly without it). Events from before tagging ("Commemoration of the Battle of Badr", "Annual Arafat Program") are matched by name via `LEGACY_EVENT_PRODUCT_NAMES` (`src/server/eventRegistrations.ts`), since Squarespace recreates at least the Arafat product as a new `productId` every year.
@@ -17,21 +26,20 @@ Internal ops app for Tanwir Institute. Deployed at `admin.tanwir.institute`, rea
 
 1. Install dependencies: `npm install`
 2. Create a `.env` with:
-   - `FIREBASE_SERVICE_ACCOUNT_BASE64` — the `tanwir-students` Firebase project
-   - `SQUARESPACE_API_KEY` — Settings > Advanced > API Keys, needs Orders read scope
-   - `SYNC_API_TOKEN` — shared secret required on `POST /api/sync-courses`
-   - `ADMIN_TOKEN` — shared secret required on `/dashboard?token=...`
+   - `FIREBASE_SERVICE_ACCOUNT_BASE64` — the `tanwir-students` Firebase project (Auth only)
+   - `TANWIR_API_URL` / `NEXT_PUBLIC_TANWIR_API_URL` — the api service (see `.env.example`)
+   - `SYNC_API_TOKEN` — must match the api's `SYNC_API_TOKEN`
    - `NEXT_PUBLIC_FIREBASE_API_KEY` / `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` / `NEXT_PUBLIC_FIREBASE_PROJECT_ID` — the `tanwir-students` Firebase Web app config (public, get via `firebase apps:sdkconfig WEB <appId> --project tanwir-students`)
 3. `npm run dev` (runs on port 3003)
 
 Trigger a sync manually with:
 
 ```bash
-curl -X POST http://localhost:3003/api/sync-courses \
+curl -X POST http://localhost:3005/api/sync/courses \
   -H "Authorization: Bearer $SYNC_API_TOKEN"
 ```
 
-In production, a GitHub Actions cron (`.github/workflows/sync-courses.yml`, repo root) calls `https://admin.tanwir.institute/api/sync-courses` every 30 minutes. It needs a `SYNC_API_TOKEN` **repository secret** set in GitHub (Settings > Secrets and variables > Actions) matching the deployed app's env var. The workflow can also be run manually from the Actions tab, with an optional `since` timestamp for backfills.
+In production, a GitHub Actions cron (`.github/workflows/sync-courses.yml`, repo root) calls `https://api.tanwir.institute/api/sync/courses` every 30 minutes. It needs a `SYNC_API_TOKEN` **repository secret** set in GitHub (Settings > Secrets and variables > Actions) matching the deployed app's env var. The workflow can also be run manually from the Actions tab, with an optional `since` timestamp for backfills.
 
 ## Admin dashboard
 
@@ -82,7 +90,7 @@ GRAFANA_OTLP_TOKEN=
 OTEL_DEPLOYMENT_ENVIRONMENT=production   # optional; defaults to NODE_ENV
 ```
 
-Custom metrics: `admin.course_sync.run` (counter, tag `outcome`) and `admin.course_sync.courses_written` (histogram) around `POST /api/sync-courses`; `admin.email.blast_batch` (counter, tag `outcome`) around `POST /api/email/send-blast` — the admin-side complement to the emailer's per-recipient `email.gmail.send`.
+Custom metrics: `admin.login` (counter, tag `outcome`). The sync and Email Console metrics (`admin.course_sync.*`, `admin.contact_sync.*`, `admin.email.blast_batch`) moved to the api service with their code, keeping their names, so they now report under the `tanwir-api` service.
 
 **Frontend (RUM)** — [Grafana Faro](https://grafana.com/docs/grafana-cloud/monitor-applications/frontend-observability/) in `src/instrumentation-client.ts`: page-load + web-vitals timing, uncaught JS errors, session tracking, and a `route_change` event on every client navigation. No-op until the collector URL is set.
 

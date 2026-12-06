@@ -1,5 +1,5 @@
-import { normalizeCourseName, programForCourse } from "./coursePrograms";
-import type { CourseRecord } from "@/types/student";
+import { normalizeCourseName, programForCourse } from "@tanwir/shared/coursePrograms";
+import type { CourseRecord } from "@tanwir/shared/types/student";
 
 /**
  * Programs that sell a single "Full Year" product spanning two

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
-import { requireAuth } from "@/lib/auth";
+import { authenticate } from "@/lib/auth";
 import { refreshRow } from "@/lib/adminData";
 import { getDb } from "@/lib/firebase";
 
@@ -20,8 +20,8 @@ interface PickupRequest {
  * courses dataset and notifies open admin tabs. Returns the updated row.
  */
 export async function POST(request: NextRequest) {
-  const unauthorized = requireAuth(request);
-  if (unauthorized) return unauthorized;
+  const caller = await authenticate(request);
+  if (caller instanceof NextResponse) return caller;
 
   const body = (await request.json().catch(() => ({}))) as PickupRequest;
   const { studentId, courseId, semester, pickedUp } = body;

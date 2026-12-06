@@ -1,4 +1,4 @@
-# Cron trigger for the admin app's Squarespace course sync. The endpoint is
+# Cron trigger for the api service's Squarespace course sync. The endpoint is
 # idempotent (cursor + lineItemId dedupe, see admin/README.md), so overlapping
 # or retried runs are safe.
 name: Sync Squarespace courses
@@ -43,7 +43,7 @@ jobs:
 
           curl --silent --show-error --fail-with-body \
             --retry 3 --retry-all-errors --max-time 300 \
-            -X POST "https://admin.tanwir.institute/api/sync-courses" \
+            -X POST "https://api.tanwir.institute/api/sync/courses" \
             -H "Authorization: Bearer $SYNC_API_TOKEN" \
             -H "Content-Type: application/json" \
             -d "$body"

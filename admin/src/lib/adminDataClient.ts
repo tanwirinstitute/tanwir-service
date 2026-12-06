@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { doc, onSnapshot, Timestamp } from "firebase/firestore";
 import { getClientDb } from "@/lib/firebaseClient";
+import { apiFetch } from "@/lib/tanwirApiClient";
 
 /**
  * Browser side of the api service's cached admin data (see
  * api/src/lib/adminData.ts). Instead of live listeners over whole
- * collections, a screen fetches a dataset from /api/data/{dataset} and
+ * collections, a screen fetches a dataset from the api and
  * listens to one tiny doc, cacheVersions/admin, whose per-dataset counter
  * the api bumps after every write or sync — then refetches. Live updates
  * at one doc read per change instead of a full collection read per tab.
@@ -44,13 +45,14 @@ export class AdminDataError extends Error {
   }
 }
 
-async function request<T>(url: string, init?: { method: string; body: unknown }): Promise<T> {
-  const response = await fetch(url, {
-    method: init?.method ?? "GET",
-    headers: init ? { "Content-Type": "application/json" } : undefined,
-    body: init ? JSON.stringify(init.body) : undefined,
-    cache: "no-store",
-  });
+async function request<T>(path: string, init?: { method: string; body: unknown }): Promise<T> {
+  let response: Response;
+  try {
+    response = await apiFetch(path, init ? { method: init.method, body: JSON.stringify(init.body) } : {});
+  } catch (cause) {
+    // Not signed in, or the api is unreachable.
+    throw new AdminDataError(cause instanceof Error ? cause.message : String(cause), cause instanceof TypeError ? null : 401);
+  }
   const json = await response.json().catch(() => null);
   if (!response.ok || !json?.success) {
     throw new AdminDataError(json?.message ?? `Request failed (${response.status})`, response.status);
@@ -58,9 +60,9 @@ async function request<T>(url: string, init?: { method: string; body: unknown })
   return revive(json) as T;
 }
 
-/** Sends a write through admin's /api/data routes; resolves to the updated row. */
+/** Sends a write to the api's /api/admin-data routes; resolves to the updated row. */
 export async function writeAdminData<T>(path: string, method: "POST" | "PATCH", body: unknown): Promise<DatasetRow<T> | null> {
-  const result = await request<{ row: DatasetRow<T> | null }>(`/api/data/${path}`, { method, body });
+  const result = await request<{ row: DatasetRow<T> | null }>(`/api/admin-data/${path}`, { method, body });
   return result.row;
 }
 
@@ -85,7 +87,7 @@ export function useAdminDataset<T>(dataset: Dataset, enabled: boolean) {
     const load = async () => {
       const fetchId = ++latestFetch.current;
       try {
-        const data = await request<{ rows: DatasetRow<T>[] }>(`/api/data/${dataset}`);
+        const data = await request<{ rows: DatasetRow<T>[] }>(`/api/admin-data/${dataset}`);
         if (fetchId === latestFetch.current) {
           setRows(data.rows);
           setError(null);

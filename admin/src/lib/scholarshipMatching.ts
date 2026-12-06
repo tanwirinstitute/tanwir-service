@@ -49,8 +49,8 @@
  * in Squarespace's Orders API or this project's Firestore data exposes it)
  * times the redeemed code's own percentage.
  */
-import { courseGroupName, normalizeCourseName } from "./coursePrograms";
-import { getCourseListPrice } from "./coursePricing";
+import { courseGroupName, normalizeCourseName } from "@tanwir/shared/coursePrograms";
+import { getCourseListPrice } from "@tanwir/shared/coursePricing";
 
 function normalizeName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, " ");

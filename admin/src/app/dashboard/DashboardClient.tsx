@@ -9,13 +9,13 @@ import { Timestamp } from "firebase/firestore";
 import { getClientAuth } from "@/lib/firebaseClient";
 import { useAdminDataset, writeAdminData } from "@/lib/adminDataClient";
 import SignOutButton from "../SignOutButton";
-import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, isAcademicYearAtOrAfter } from "@/server/academicTerm";
-import { courseGroupName } from "@/lib/coursePrograms";
-import { courseGender, courseLabel } from "@/lib/courseDisplay";
+import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, isAcademicYearAtOrAfter } from "@tanwir/shared/academicTerm";
+import { courseGroupName } from "@tanwir/shared/coursePrograms";
+import { courseGender, courseLabel } from "@tanwir/shared/courseDisplay";
 import { courseSessionEntries, semesterRank, type CourseSessionEntry } from "@/lib/courseSessions";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 import { buildAttendanceWorkbook, downloadBlob } from "./exportAttendance";
-import type { CourseRecord, StudentRecord } from "@/types/student";
+import type { CourseRecord, StudentRecord } from "@tanwir/shared/types/student";
 
 type CourseWithId = CourseRecord & { id: string };
 type StudentWithCourses = StudentRecord & { id: string; courses: CourseWithId[] };

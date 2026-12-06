@@ -11,7 +11,7 @@ import {
   CONSENTED_CANONICAL_VALUE,
   SCHOLARSHIP_CUTOFF_ISO,
 } from "@/lib/scholarshipMatching";
-import type { ScholarshipRecord } from "@/types/scholarship";
+import type { ScholarshipRecord } from "@tanwir/shared/types/scholarship";
 
 type ScholarshipWithId = ScholarshipRecord & { id: string };
 

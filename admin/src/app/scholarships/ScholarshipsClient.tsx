@@ -11,9 +11,9 @@ import { getClientAuth } from "@/lib/firebaseClient";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 import SignOutButton from "../SignOutButton";
 import ScholarshipEditDialog from "./ScholarshipEditDialog";
-import type { ScholarshipRecord } from "@/types/scholarship";
-import type { CourseRecord } from "@/types/student";
-import { courseLabel } from "@/lib/courseDisplay";
+import type { ScholarshipRecord } from "@tanwir/shared/types/scholarship";
+import type { CourseRecord } from "@tanwir/shared/types/student";
+import { courseLabel } from "@tanwir/shared/courseDisplay";
 import {
   committedAmount,
   extractFaidRedemptions,

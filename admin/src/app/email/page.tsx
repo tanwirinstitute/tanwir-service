@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/session";
-import { getCourseCatalog, getEventCatalog, getSectionCatalog } from "@/server/recipients";
+import { callTanwirApi } from "@/server/tanwirApi";
+import type { CourseCatalogEntry, EventCatalogEntry, SectionCatalogEntry } from "@tanwir/shared/types/email";
 import EmailConsoleClient from "./EmailConsoleClient";
 
 // Reads the session cookie, so it can never be statically cached.
@@ -18,7 +19,11 @@ export default async function EmailConsolePage() {
     redirect("/login?next=/email");
   }
 
-  const [courses, sections, events] = await Promise.all([getCourseCatalog(), getSectionCatalog(), getEventCatalog()]);
+  const { courses, sections, events } = await callTanwirApi<{
+    courses: CourseCatalogEntry[];
+    sections: SectionCatalogEntry[];
+    events: EventCatalogEntry[];
+  }>("/api/email/catalog");
 
   return <EmailConsoleClient adminEmail={session.email} courses={courses} sections={sections} events={events} />;
 }
