@@ -1,6 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { getDb } from "@/lib/firebase";
 import { fetchOrders, fetchProfileByEmail } from "@/lib/squarespace";
+import { normalizeGender } from "@/lib/courseDisplay";
 import { deriveTerm } from "./academicTerm";
 import { buildEventRegistration, createEventClassifier, EVENT_REGISTRATIONS_COLLECTION } from "./eventRegistrations";
 import type {
@@ -115,7 +116,11 @@ const STUDENT_TYPE_VALUE_PATTERN = /new student|returning student/i;
  */
 function extractGender(order: SquarespaceOrder, lineItem: SquarespaceLineItem): string | null {
   const allFields = [...(order.formSubmission ?? []), ...(lineItem.customizations ?? [])];
-  return allFields.find((f) => /^gender$/i.test(f.label ?? ""))?.value || null;
+  const answer = allFields.find((f) => /^gender$/i.test(f.label ?? ""))?.value || null;
+  // Stored as Brother/Sister (forms have used Male/Female too); 1 on 1
+  // Quran & Tajweed sells gendered time slots as a "Gender" variant instead.
+  const variant = lineItem.variantOptions?.find((o) => o.optionName === "Gender")?.value;
+  return normalizeGender(answer) ?? normalizeGender(variant) ?? answer;
 }
 
 function extractStudentType(order: SquarespaceOrder, lineItem: SquarespaceLineItem): string | null {

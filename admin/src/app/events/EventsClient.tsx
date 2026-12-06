@@ -5,8 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
-import { collection, onSnapshot } from "firebase/firestore";
-import { getClientAuth, getClientDb } from "@/lib/firebaseClient";
+import { useAdminDataset } from "@/lib/adminDataClient";
+import { getClientAuth } from "@/lib/firebaseClient";
 import SignOutButton from "../SignOutButton";
 import { downloadBlob } from "../dashboard/exportAttendance";
 import type { EventRegistrationRecord } from "@/types/event";
@@ -151,9 +151,6 @@ function EventsSkeleton() {
 export default function EventsClient() {
   const router = useRouter();
   const [signedIn, setSignedIn] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [registrations, setRegistrations] = useState<Map<string, EventRegistrationRecord>>(new Map());
   const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
@@ -172,31 +169,22 @@ export default function EventsClient() {
     });
   }, [router]);
 
+  // From the api service's cache (see @/lib/adminDataClient), refetched
+  // whenever a sync changes it.
+  const registrationsData = useAdminDataset<EventRegistrationRecord>("eventRegistrations", signedIn);
+
+  // 401/403: session expired or removed from authorizedUsers — log in again.
+  const dataError = registrationsData.error;
+  const sessionLost = dataError?.status === 401 || dataError?.status === 403;
+  const authError = dataError && !sessionLost ? dataError.message : null;
   useEffect(() => {
-    if (!signedIn) return;
-    const db = getClientDb();
+    if (sessionLost) void signOutAndRedirect();
+  }, [sessionLost, signOutAndRedirect]);
 
-    // A permission-denied here means the user was removed from
-    // authorizedUsers after signing in — force a fresh login.
-    const unsub = onSnapshot(
-      collection(db, "eventRegistrations"),
-      (snapshot) => {
-        const next = new Map<string, EventRegistrationRecord>();
-        snapshot.forEach((docSnap) => next.set(docSnap.id, docSnap.data() as EventRegistrationRecord));
-        setRegistrations(next);
-        setLoaded(true);
-      },
-      (error) => {
-        if (error.code === "permission-denied") {
-          void signOutAndRedirect();
-        } else {
-          setAuthError(error.message);
-        }
-      }
-    );
-
-    return unsub;
-  }, [signedIn, signOutAndRedirect]);
+  const registrations = useMemo(
+    () => new Map<string, EventRegistrationRecord>((registrationsData.rows ?? []).map(({ id, ...row }) => [id, row as EventRegistrationRecord])),
+    [registrationsData.rows]
+  );
 
   // Most recent event first.
   const events = useMemo(() => {
@@ -277,7 +265,7 @@ export default function EventsClient() {
     );
   }
 
-  if (!signedIn || !loaded) {
+  if (!signedIn || registrationsData.rows === null) {
     return <EventsSkeleton />;
   }
 

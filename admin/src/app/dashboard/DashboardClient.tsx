@@ -5,11 +5,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { collection, collectionGroup, doc, onSnapshot, serverTimestamp, Timestamp, updateDoc } from "firebase/firestore";
-import { getClientAuth, getClientDb } from "@/lib/firebaseClient";
+import { Timestamp } from "firebase/firestore";
+import { getClientAuth } from "@/lib/firebaseClient";
+import { useAdminDataset, writeAdminData } from "@/lib/adminDataClient";
 import SignOutButton from "../SignOutButton";
 import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, isAcademicYearAtOrAfter } from "@/server/academicTerm";
 import { courseGroupName } from "@/lib/coursePrograms";
+import { courseGender, courseLabel } from "@/lib/courseDisplay";
 import { courseSessionEntries, semesterRank, type CourseSessionEntry } from "@/lib/courseSessions";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 import { buildAttendanceWorkbook, downloadBlob } from "./exportAttendance";
@@ -48,8 +50,12 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+// Shown in the course label (or the Gender column) already.
+const LABELED_VARIANT_OPTIONS = new Set(["Plan", "Section", "Year", "Gender"]);
+
 function courseDetail(course: CourseWithId): string {
   return Object.entries(course.variantOptions)
+    .filter(([key]) => !LABELED_VARIANT_OPTIONS.has(key))
     .map(([key, value]) => `${key}: ${value}`)
     .join(" · ");
 }
@@ -78,7 +84,6 @@ function courseMatchesGender(course: CourseWithId, genderFilter: string): boolea
 // Console's course picker): every term variant of a course and every
 // year/level of a multi-year program — Prophetic Guidance, Associates
 // Program, Taqwa for Teens, Advanced Studies — collapses into one option.
-// The expanded course table below still shows the raw productName.
 function courseMatchesCourseName(course: CourseWithId, courseFilter: string): boolean {
   return courseFilter === "all" || courseGroupName(course.productName) === courseFilter;
 }
@@ -255,9 +260,6 @@ function DashboardSkeleton() {
 export default function DashboardClient() {
   const router = useRouter();
   const [signedIn, setSignedIn] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [students, setStudents] = useState<Map<string, StudentRecord>>(new Map());
-  const [courses, setCourses] = useState<Map<string, CourseWithId[]>>(new Map());
   const [query, setQuery] = useState("");
   const [yearFilter, setYearFilter] = useState<YearFilter>("upcoming");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -287,57 +289,38 @@ export default function DashboardClient() {
     });
   }, [router]);
 
+  // Both come from the api service's cache (see @/lib/adminDataClient),
+  // refetched whenever another admin or a sync changes them.
+  const studentData = useAdminDataset<StudentRecord>("students", signedIn);
+  const courseData = useAdminDataset<CourseRecord>("courses", signedIn);
+  const { upsertRow: upsertCourse } = courseData;
+
+  // A 401/403 means the session expired or the user was removed from
+  // authorizedUsers after signing in — force a fresh login.
+  const dataError = studentData.error ?? courseData.error;
+  const sessionLost = dataError?.status === 401 || dataError?.status === 403;
+  const authError = dataError && !sessionLost ? dataError.message : null;
   useEffect(() => {
-    if (!signedIn) return;
-    const db = getClientDb();
+    if (sessionLost) void signOutAndRedirect();
+  }, [sessionLost, signOutAndRedirect]);
 
-    // A permission-denied here means the user was removed from
-    // authorizedUsers after signing in — force a fresh login.
-    const onError = (error: { code?: string; message: string }) => {
-      if (error.code === "permission-denied") {
-        void signOutAndRedirect();
-      } else {
-        setAuthError(error.message);
-      }
-    };
+  const students = useMemo(
+    () => new Map<string, StudentRecord>((studentData.rows ?? []).map(({ id, ...student }) => [id, student as StudentRecord])),
+    [studentData.rows]
+  );
 
-    const unsubStudents = onSnapshot(
-      collection(db, "students"),
-      (snapshot) => {
-        const next = new Map<string, StudentRecord>();
-        snapshot.forEach((docSnap) => next.set(docSnap.id, docSnap.data() as StudentRecord));
-        setStudents(next);
-      },
-      onError
-    );
-
-    // collectionGroup matches by collection name across the whole database —
-    // this Firestore project also has an unrelated top-level "courses"
-    // collection (a curriculum catalog), so only keep docs actually nested
-    // under students/. Firestore security rules already restrict reads to
-    // students/{id}/courses/{id}, so those unrelated docs won't come through
-    // anyway; this is defensive.
-    const unsubCourses = onSnapshot(
-      collectionGroup(db, "courses"),
-      (snapshot) => {
-        const next = new Map<string, CourseWithId[]>();
-        snapshot.forEach((docSnap) => {
-          if (!docSnap.ref.path.startsWith("students/")) return;
-          const studentId = docSnap.ref.parent.parent!.id;
-          const list = next.get(studentId) ?? [];
-          list.push({ id: docSnap.id, ...(docSnap.data() as CourseRecord) });
-          next.set(studentId, list);
-        });
-        setCourses(next);
-      },
-      onError
-    );
-
-    return () => {
-      unsubStudents();
-      unsubCourses();
-    };
-  }, [signedIn, signOutAndRedirect]);
+  const courses = useMemo(() => {
+    const next = new Map<string, CourseWithId[]>();
+    for (const { studentId, ...data } of courseData.rows ?? []) {
+      if (!studentId) continue;
+      const list = next.get(studentId) ?? [];
+      // Normalized once here so the Gender filter, column, and export all
+      // see Brother/Sister rather than every checkout-form spelling.
+      list.push({ ...data, gender: courseGender(data) });
+      next.set(studentId, list);
+    }
+    return next;
+  }, [courseData.rows]);
 
   const yearOptions = useMemo(() => {
     const years = new Set<string>();
@@ -414,6 +397,7 @@ export default function DashboardClient() {
         phone: student.phone,
         matchingSessions: student.matchingSessions.map((entry) => ({
           productName: entry.course.productName,
+          variantOptions: entry.course.variantOptions,
           semester: entry.semester,
           academicYear: entry.course.academicYear,
           gender: entry.course.gender,
@@ -442,10 +426,13 @@ export default function DashboardClient() {
 
     setPending((prev) => new Set(prev).add(key));
     try {
-      await updateDoc(doc(getClientDb(), "students", studentId, "courses", entry.course.id), {
-        [`materialsPickup.${entry.semester}.pickedUp`]: nextPickedUp,
-        [`materialsPickup.${entry.semester}.pickedUpAt`]: nextPickedUp ? serverTimestamp() : null,
+      const row = await writeAdminData<CourseRecord>("courses/pickup", "POST", {
+        studentId,
+        courseId: entry.course.id,
+        semester: entry.semester,
+        pickedUp: nextPickedUp,
       });
+      if (row) upsertCourse(row);
     } catch (error) {
       console.error(`Failed to update pickup status for ${key}:`, error);
     } finally {
@@ -473,7 +460,7 @@ export default function DashboardClient() {
     );
   }
 
-  if (!signedIn) {
+  if (!signedIn || studentData.rows === null || courseData.rows === null) {
     return <DashboardSkeleton />;
   }
 
@@ -657,7 +644,6 @@ export default function DashboardClient() {
                             <thead>
                               <tr>
                                 <th>Course</th>
-                                <th>Term</th>
                                 <th>Details</th>
                                 <th>Purchased</th>
                                 <th>Materials</th>
@@ -675,16 +661,7 @@ export default function DashboardClient() {
                                 return (
                                   <tr key={key}>
                                     <td className="col-course-name" data-label="Course">
-                                      {course.productName}
-                                      {registeredNames.length > 0 && (
-                                        <div className="course-enrollees" title="Names entered at checkout — may differ from the purchasing account">
-                                          {registeredNames.length > 1 ? "Registered: " : "For: "}
-                                          {registeredNames.join(", ")}
-                                        </div>
-                                      )}
-                                    </td>
-                                    <td className="col-term" data-label="Term">
-                                      {entry.semester} · {course.academicYear}
+                                      {courseLabel(course.productName, course.variantOptions, entry.semester, course.academicYear)}
                                       {entry.derived && (
                                         <span
                                           className="term-derived-badge"
@@ -692,6 +669,12 @@ export default function DashboardClient() {
                                         >
                                           Full Year
                                         </span>
+                                      )}
+                                      {registeredNames.length > 0 && (
+                                        <div className="course-enrollees" title="Names entered at checkout — may differ from the purchasing account">
+                                          {registeredNames.length > 1 ? "Registered: " : "For: "}
+                                          {registeredNames.join(", ")}
+                                        </div>
                                       )}
                                     </td>
                                     <td className="col-detail" data-label="Details">{detail || "—"}</td>

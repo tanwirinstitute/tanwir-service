@@ -142,6 +142,14 @@ service cloud.firestore {
       allow read, write: if isDashboardAdmin();
     }
 
+    // Change signal for the admin screens' cached data (api service,
+    // api/src/lib/adminData.ts): one counter per dataset, bumped after every
+    // write/sync. Open admin tabs listen to this doc only and refetch from
+    // the api — written only server-side.
+    match /cacheVersions/{docId} {
+      allow read: if isDashboardAdmin();
+    }
+
     // Event registrations (admin /events). Written only by the server-side
     // Squarespace sync (firebase-admin), so the dashboard only needs read.
     match /eventRegistrations/{registrationId} {

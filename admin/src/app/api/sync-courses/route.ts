@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hasValidSyncToken } from "@/server/syncAuth";
 import { runCourseSync } from "@/server/courseSync";
+import { reloadAdminData } from "@/server/tanwirApi";
 import { syncCoursesWritten, syncRunCounter } from "@/lib/telemetry";
 
 async function parseSince(request: NextRequest): Promise<string | undefined> {
@@ -23,6 +24,13 @@ export async function POST(request: NextRequest) {
     const summary = await runCourseSync(since ? { since } : undefined);
     syncRunCounter.add(1, { outcome: summary.errors > 0 ? "partial" : "success" });
     syncCoursesWritten.record(summary.coursesSynced);
+    // Refresh the api's cached admin data (and every open admin tab) only
+    // for what this run actually wrote.
+    const changed = [
+      ...(summary.coursesSynced > 0 ? ["students", "courses"] : []),
+      ...(summary.eventRegistrationsSynced > 0 ? ["eventRegistrations"] : []),
+    ];
+    if (changed.length > 0) await reloadAdminData(changed);
     return NextResponse.json({ success: true, ...summary });
   } catch (error) {
     console.error("Squarespace course sync failed:", error);

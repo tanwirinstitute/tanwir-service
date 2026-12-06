@@ -120,13 +120,13 @@ export default function LapsedPlansClient({ report, error }: { report: LapsedPla
   const [product, setProduct] = useState("all");
   const [status, setStatus] = useState<StatusFilter>("all");
 
-  const products = useMemo(() => [...new Set(report?.plans.map((p) => p.productName) ?? [])].sort(), [report]);
+  const products = useMemo(() => [...new Set(report?.plans.map((p) => p.courseLabel) ?? [])].sort(), [report]);
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return (report?.plans ?? []).filter(
       (p) =>
-        (product === "all" || p.productName === product) &&
+        (product === "all" || p.courseLabel === product) &&
         (status === "all" || p.status === status) &&
         (!needle || [fullName(p), p.email, p.phone ?? ""].some((field) => field.toLowerCase().includes(needle)))
     );
@@ -144,7 +144,7 @@ export default function LapsedPlansClient({ report, error }: { report: LapsedPla
         fullName(p),
         p.email,
         p.phone,
-        p.productName,
+        p.courseLabel,
         p.semester,
         p.installmentsPaid,
         p.installmentAmount.toFixed(2),
@@ -292,8 +292,7 @@ export default function LapsedPlansClient({ report, error }: { report: LapsedPla
                       {p.phone || "—"}
                     </td>
                     <td data-label="Course">
-                      {p.productName}
-                      <div className="student-email">{p.semester}</div>
+                      {p.courseLabel}
                     </td>
                     <td data-label="Paid">
                       {formatMoney(p.amountPaid)} of {formatMoney(p.expectedTotal)}

@@ -174,6 +174,8 @@ export interface CourseDiscountLine {
 export interface CoursePurchase {
   id: string;
   productName: string;
+  /** "Course | Section | Semester | Academic year" — see @/lib/courseDisplay. */
+  courseLabel: string;
   /** The course record's stored semester — picks a per-semester price (see coursePricing.ts). */
   semester: string | null;
   pricePaidValue: number;
@@ -185,6 +187,7 @@ export interface CoursePurchase {
 export interface FaidRedemption {
   courseId: string;
   productName: string;
+  courseLabel: string;
   semester: string | null;
   promoCode: string;
   faid: FaidCode;
@@ -202,6 +205,7 @@ export function extractFaidRedemptions(courses: CoursePurchase[]): FaidRedemptio
       out.push({
         courseId: course.id,
         productName: course.productName,
+        courseLabel: course.courseLabel,
         semester: course.semester,
         promoCode: line.promoCode,
         faid,

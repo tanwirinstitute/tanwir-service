@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { deleteField, doc, serverTimestamp, Timestamp, updateDoc } from "firebase/firestore";
-import { getClientDb } from "@/lib/firebaseClient";
+import { Timestamp } from "firebase/firestore";
+import { AdminDataError, wire, writeAdminData } from "@/lib/adminDataClient";
 import {
   isOnOrAfterCutoff,
   normalizeConsented,
@@ -180,7 +180,8 @@ export default function ScholarshipEditDialog({
       payload.zakat = form.zakat === "" ? null : form.zakat;
     }
     if (form.reviewDate !== initial.reviewDate) {
-      payload.reviewDate = form.reviewDate === "" ? null : dateInputToTimestamp(form.reviewDate);
+      const reviewDate = form.reviewDate === "" ? null : dateInputToTimestamp(form.reviewDate);
+      payload.reviewDate = reviewDate && wire.timestamp(reviewDate);
     }
     if (form.consent !== initial.consent) {
       if (form.consent === "recorded") {
@@ -188,15 +189,15 @@ export default function ScholarshipEditDialog({
         // Don't overwrite a consent time that's already on the record — only
         // stamp one when consent is being recorded here for the first time.
         if (record.consentedAt == null) {
-          payload.consentedAt = serverTimestamp();
+          payload.consentedAt = wire.serverTimestamp();
         }
       } else {
         // `consented` is only ever written when consent was actually given —
         // "not recorded" is the *absence* of the field, not a negative value
         // (see @/types/scholarship) — so withdrawing it removes both fields
         // rather than writing a "No" no other record carries.
-        payload.consented = deleteField();
-        payload.consentedAt = deleteField();
+        payload.consented = wire.deleteField();
+        payload.consentedAt = wire.deleteField();
       }
     }
 
@@ -208,14 +209,14 @@ export default function ScholarshipEditDialog({
     setSaving(true);
     setError(null);
     try {
-      await updateDoc(doc(getClientDb(), "scholarships", record.id), payload);
-      // The page's onSnapshot listener pushes the new values into the table.
+      // Goes through the api service, which writes Firestore, patches its
+      // cache, and notifies every open Scholarships page to refetch.
+      await writeAdminData(`scholarships/${encodeURIComponent(record.id)}`, "PATCH", payload);
       onClose();
     } catch (cause) {
       console.error(`Failed to save scholarship ${record.id}:`, cause);
-      const code = (cause as { code?: string })?.code;
       setError(
-        code === "permission-denied"
+        cause instanceof AdminDataError && (cause.status === 401 || cause.status === 403)
           ? "Your account isn't allowed to edit scholarship records."
           : cause instanceof Error
             ? cause.message

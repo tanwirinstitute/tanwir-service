@@ -1,4 +1,4 @@
-import { normalizeCourseName } from "@/lib/coursePrograms";
+import { courseLabelParts } from "@/lib/courseDisplay";
 import { semesterRank } from "@/lib/courseSessions";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 
@@ -11,6 +11,7 @@ import { enrolleeNames } from "@/lib/enrolleeNames";
  */
 export interface AttendanceSessionEntry {
   productName: string;
+  variantOptions: Record<string, string>;
   semester: string;
   academicYear: string;
   gender: string | null;
@@ -83,7 +84,8 @@ function groupForAttendance(students: AttendanceStudent[]): CourseGroup[] {
 
   for (const student of students) {
     for (const session of student.matchingSessions) {
-      const courseName = normalizeCourseName(session.productName);
+      const { course, section } = courseLabelParts(session.productName, session.variantOptions);
+      const courseName = [course, section].filter(Boolean).join(" ");
       const key = `${courseName}__${session.academicYear}__${session.semester}`;
       let group = groups.get(key);
       if (!group) {

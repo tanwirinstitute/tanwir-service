@@ -5,8 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
-import { collection, onSnapshot, Timestamp } from "firebase/firestore";
-import { getClientAuth, getClientDb } from "@/lib/firebaseClient";
+import { Timestamp } from "firebase/firestore";
+import { useAdminDataset } from "@/lib/adminDataClient";
+import { getClientAuth } from "@/lib/firebaseClient";
 import SignOutButton from "../SignOutButton";
 import type { ContactRecord, ContactSource } from "@/types/contact";
 
@@ -150,8 +151,6 @@ function ContactsSkeleton() {
 export default function ContactsClient() {
   const router = useRouter();
   const [signedIn, setSignedIn] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [contacts, setContacts] = useState<Map<string, ContactRecord>>(new Map());
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
 
@@ -170,30 +169,22 @@ export default function ContactsClient() {
     });
   }, [router]);
 
+  // From the api service's cache (see @/lib/adminDataClient), refetched
+  // whenever a sync changes it.
+  const contactsData = useAdminDataset<ContactRecord>("contacts", signedIn);
+
+  // 401/403: session expired or removed from authorizedUsers — log in again.
+  const dataError = contactsData.error;
+  const sessionLost = dataError?.status === 401 || dataError?.status === 403;
+  const authError = dataError && !sessionLost ? dataError.message : null;
   useEffect(() => {
-    if (!signedIn) return;
-    const db = getClientDb();
+    if (sessionLost) void signOutAndRedirect();
+  }, [sessionLost, signOutAndRedirect]);
 
-    // A permission-denied here means the user was removed from
-    // authorizedUsers after signing in — force a fresh login.
-    const unsub = onSnapshot(
-      collection(db, "contacts"),
-      (snapshot) => {
-        const next = new Map<string, ContactRecord>();
-        snapshot.forEach((docSnap) => next.set(docSnap.id, docSnap.data() as ContactRecord));
-        setContacts(next);
-      },
-      (error) => {
-        if (error.code === "permission-denied") {
-          void signOutAndRedirect();
-        } else {
-          setAuthError(error.message);
-        }
-      }
-    );
-
-    return unsub;
-  }, [signedIn, signOutAndRedirect]);
+  const contacts = useMemo(
+    () => new Map<string, ContactRecord>((contactsData.rows ?? []).map(({ id, ...row }) => [id, row as ContactRecord])),
+    [contactsData.rows]
+  );
 
   const sourceCounts = useMemo(() => {
     const counts = new Map<ContactSource, number>();
@@ -238,7 +229,7 @@ export default function ContactsClient() {
     );
   }
 
-  if (!signedIn) {
+  if (!signedIn || contactsData.rows === null) {
     return <ContactsSkeleton />;
   }
 

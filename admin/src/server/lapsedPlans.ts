@@ -1,5 +1,6 @@
 import { getDb } from "@/lib/firebase";
 import { getCourseListPrice } from "@/lib/coursePricing";
+import { courseLabel } from "@/lib/courseDisplay";
 import { fetchOrders, fetchProductsByIds } from "@/lib/squarespace";
 import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, deriveTerm } from "./academicTerm";
 import type { SquarespaceLineItem, SquarespaceOrder } from "@/types/squarespace";
@@ -34,6 +35,8 @@ export interface LapsedPlan {
   lastName: string | null;
   phone: string | null;
   productName: string;
+  /** "Course | Section | Semester | Academic year" — see @/lib/courseDisplay. */
+  courseLabel: string;
   semester: string;
   installmentsPaid: number;
   installmentAmount: number;
@@ -174,6 +177,12 @@ export async function findLapsedPaymentPlans(now = new Date()): Promise<LapsedPl
       lineItemId: lineItem.id,
       email: first.customerEmail.trim().toLowerCase(),
       productName: lineItem.productName,
+      courseLabel: courseLabel(
+        lineItem.productName,
+        Object.fromEntries((lineItem.variantOptions ?? []).map((o) => [o.optionName, o.value])),
+        term.semester,
+        term.academicYear
+      ),
       semester: term.semester,
       installmentsPaid: installments.length,
       installmentAmount,

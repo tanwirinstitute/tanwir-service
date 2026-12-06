@@ -5,13 +5,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
-import { collection, collectionGroup, onSnapshot, Timestamp } from "firebase/firestore";
-import { getClientAuth, getClientDb } from "@/lib/firebaseClient";
+import { Timestamp } from "firebase/firestore";
+import { useAdminDataset } from "@/lib/adminDataClient";
+import { getClientAuth } from "@/lib/firebaseClient";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 import SignOutButton from "../SignOutButton";
 import ScholarshipEditDialog from "./ScholarshipEditDialog";
 import type { ScholarshipRecord } from "@/types/scholarship";
 import type { CourseRecord } from "@/types/student";
+import { courseLabel } from "@/lib/courseDisplay";
 import {
   committedAmount,
   extractFaidRedemptions,
@@ -186,9 +188,6 @@ function computeMatch(s: ScholarshipRecord, reviewMillis: number | null, courses
 export default function ScholarshipsClient() {
   const router = useRouter();
   const [signedIn, setSignedIn] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [scholarships, setScholarships] = useState<Map<string, ScholarshipRecord>>(new Map());
-  const [courses, setCourses] = useState<Map<string, CoursePurchase[]>>(new Map());
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("approved");
   const [zakatFilter, setZakatFilter] = useState<ZakatFilter>("all");
@@ -212,66 +211,47 @@ export default function ScholarshipsClient() {
     });
   }, [router]);
 
+  // Both come from the api service's cache (see @/lib/adminDataClient),
+  // refetched whenever another admin or a sync changes them.
+  const scholarshipData = useAdminDataset<ScholarshipRecord>("scholarships", signedIn);
+  const courseData = useAdminDataset<CourseRecord>("courses", signedIn);
+
+  // 401/403: session expired or removed from authorizedUsers — log in again.
+  const dataError = scholarshipData.error ?? courseData.error;
+  const sessionLost = dataError?.status === 401 || dataError?.status === 403;
+  const authError = dataError && !sessionLost ? dataError.message : null;
   useEffect(() => {
-    if (!signedIn) return;
-    const db = getClientDb();
+    if (sessionLost) void signOutAndRedirect();
+  }, [sessionLost, signOutAndRedirect]);
 
-    const onError = (error: { code?: string; message: string }) => {
-      if (error.code === "permission-denied") {
-        void signOutAndRedirect();
-      } else {
-        setAuthError(error.message);
-      }
-    };
+  const scholarships = useMemo(
+    () => new Map<string, ScholarshipRecord>((scholarshipData.rows ?? []).map(({ id, ...s }) => [id, s as ScholarshipRecord])),
+    [scholarshipData.rows]
+  );
 
-    const unsubScholarships = onSnapshot(
-      collection(db, "scholarships"),
-      (snapshot) => {
-        const next = new Map<string, ScholarshipRecord>();
-        snapshot.forEach((docSnap) => next.set(docSnap.id, docSnap.data() as ScholarshipRecord));
-        setScholarships(next);
-      },
-      onError
-    );
-
-    // Same collectionGroup pattern as the Registrations dashboard: courses
-    // live at students/{email}/courses/{lineItemId}, and this project also
-    // has an unrelated top-level "courses" catalog collection that security
-    // rules already exclude from this group's reads.
-    const unsubCourses = onSnapshot(
-      collectionGroup(db, "courses"),
-      (snapshot) => {
-        const byStudent = new Map<string, CoursePurchase[]>();
-        snapshot.forEach((docSnap) => {
-          if (!docSnap.ref.path.startsWith("students/")) return;
-          const studentId = docSnap.ref.parent.parent!.id;
-          const data = docSnap.data() as CourseRecord;
-          const pricePaidValue = Number.parseFloat(data.pricePaid?.value ?? "");
-          const purchase: CoursePurchase = {
-            id: docSnap.id,
-            productName: data.productName,
-            semester: data.semester ?? null,
-            pricePaidValue: Number.isNaN(pricePaidValue) ? 0 : pricePaidValue,
-            discountLines: (data.discountLines ?? []).map((d) => ({
-              promoCode: d.promoCode,
-              amountValue: Number.parseFloat(d.amount?.value ?? "0") || 0,
-            })),
-            enrolleeNames: enrolleeNames(data.formResponses),
-          };
-          const list = byStudent.get(studentId) ?? [];
-          list.push(purchase);
-          byStudent.set(studentId, list);
-        });
-        setCourses(byStudent);
-      },
-      onError
-    );
-
-    return () => {
-      unsubScholarships();
-      unsubCourses();
-    };
-  }, [signedIn, signOutAndRedirect]);
+  const courses = useMemo(() => {
+    const byStudent = new Map<string, CoursePurchase[]>();
+    for (const data of courseData.rows ?? []) {
+      if (!data.studentId) continue;
+      const pricePaidValue = Number.parseFloat(data.pricePaid?.value ?? "");
+      const purchase: CoursePurchase = {
+        id: data.id,
+        productName: data.productName,
+        courseLabel: courseLabel(data.productName, data.variantOptions, data.semester, data.academicYear),
+        semester: data.semester ?? null,
+        pricePaidValue: Number.isNaN(pricePaidValue) ? 0 : pricePaidValue,
+        discountLines: (data.discountLines ?? []).map((d) => ({
+          promoCode: d.promoCode,
+          amountValue: Number.parseFloat(d.amount?.value ?? "0") || 0,
+        })),
+        enrolleeNames: enrolleeNames(data.formResponses),
+      };
+      const list = byStudent.get(data.studentId) ?? [];
+      list.push(purchase);
+      byStudent.set(data.studentId, list);
+    }
+    return byStudent;
+  }, [courseData.rows]);
 
   const rows = useMemo<Row[]>(() => {
     return Array.from(scholarships.entries())
@@ -358,7 +338,7 @@ export default function ScholarshipsClient() {
     );
   }
 
-  if (!signedIn) {
+  if (!signedIn || scholarshipData.rows === null || courseData.rows === null) {
     return <ScholarshipsSkeleton />;
   }
 
@@ -511,7 +491,7 @@ export default function ScholarshipsClient() {
                           <>
                             {row.match.redemption.promoCode}
                             <div className="student-email">
-                              {row.match.redemption.productName}
+                              {row.match.redemption.courseLabel}
                               {row.amountCovered !== null &&
                                 row.match.redemption.amountValue < row.amountCovered &&
                                 ` · payment plan, ${formatMoney(row.match.redemption.amountValue)} so far`}
