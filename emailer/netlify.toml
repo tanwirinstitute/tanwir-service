@@ -5,7 +5,11 @@
   command = "npm run build -w emailer"
   publish = "emailer/.next"
   # Skip the deploy unless this app, shared code, or dependencies changed.
-  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- emailer packages package.json package-lock.json"
+  # With no build cache (it expires after weeks without a build) Netlify sets
+  # CACHED_COMMIT_REF to COMMIT_REF, so the diff is always empty and every
+  # deploy gets cancelled (Dec 2026: admin stuck on a Nov 1 build). Always
+  # build in that case.
+  ignore = "[ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- emailer packages package.json package-lock.json"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
