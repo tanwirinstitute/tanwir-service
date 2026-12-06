@@ -20,6 +20,7 @@ const STUDENTS_COLLECTION = process.env.STUDENTS_COLLECTION || "students";
 const VERSION_DOC = "cacheVersions/admin";
 const STORE_NAME = "admin-data";
 const PATCH_ATTEMPTS = 3;
+const BLOB_TIMEOUT_MS = 4000;
 
 export const DATASETS = ["students", "courses", "scholarships", "contacts", "eventRegistrations"] as const;
 export type Dataset = (typeof DATASETS)[number];
@@ -79,10 +80,30 @@ function store(): Store | null {
   return blobStore;
 }
 
+/**
+ * Bounds a Blobs call and logs how long it took. Blobs is only a cache, so a
+ * slow or failing store must never take the admin down with it.
+ */
+async function timed<T>(label: string, work: Promise<T>): Promise<T> {
+  const started = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${BLOB_TIMEOUT_MS}ms`)), BLOB_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    console.log(`[adminData] ${label} ${Date.now() - started}ms`);
+  }
+}
+
 async function readCache(dataset: Dataset): Promise<{ data: CachedDataset; etag: string | undefined } | null> {
   const s = store();
   if (!s) return memory.get(dataset) ?? null;
-  const entry = await s.getWithMetadata(dataset, { type: "json" });
+  const entry = await timed(`blob get ${dataset}`, s.getWithMetadata(dataset, { type: "json" }));
   return entry ? { data: entry.data as CachedDataset, etag: entry.etag } : null;
 }
 
@@ -95,13 +116,13 @@ async function writeCache(dataset: Dataset, data: CachedDataset, onlyIfMatch?: s
     memory.set(dataset, { data, etag: String(Date.now() + Math.random()) });
     return true;
   }
-  const result = await s.setJSON(dataset, data, onlyIfMatch ? { onlyIfMatch } : undefined);
+  const result = await timed(`blob set ${dataset}`, s.setJSON(dataset, data, onlyIfMatch ? { onlyIfMatch } : undefined));
   return result.modified;
 }
 
 async function dropCache(dataset: Dataset): Promise<void> {
   const s = store();
-  if (s) await s.delete(dataset);
+  if (s) await timed(`blob delete ${dataset}`, s.delete(dataset));
   else memory.delete(dataset);
 }
 
@@ -115,10 +136,17 @@ async function bumpVersions(datasets: Dataset[]): Promise<void> {
 
 /** The cached dataset, loading it from Firestore on a miss. */
 export async function getDataset(dataset: Dataset): Promise<CachedDataset> {
-  const cached = await readCache(dataset);
+  const cached = await readCache(dataset).catch((error) => {
+    console.error(`[adminData] cache read failed for ${dataset}, using Firestore:`, error);
+    return null;
+  });
   if (cached) return cached.data;
+  const started = Date.now();
   const data = { loadedAt: Date.now(), rows: await loadFromFirestore(dataset) };
-  await writeCache(dataset, data);
+  console.log(`[adminData] firestore load ${dataset} ${data.rows.length} rows ${Date.now() - started}ms`);
+  await writeCache(dataset, data).catch((error) => {
+    console.error(`[adminData] cache write failed for ${dataset}:`, error);
+  });
   return data;
 }
 
@@ -140,18 +168,23 @@ export async function refreshRow(dataset: Dataset, snap: DocumentSnapshot): Prom
   const row = snap.exists ? rowFromSnapshot(dataset, snap) : null;
   const key = rowKey(row ?? { id: snap.id, studentId: dataset === "courses" ? snap.ref.parent.parent!.id : undefined });
 
-  let patched = false;
-  for (let attempt = 0; attempt < PATCH_ATTEMPTS && !patched; attempt++) {
-    const cached = await readCache(dataset);
-    if (!cached) {
-      patched = true; // Nothing cached yet; the next read loads fresh data.
-      break;
+  try {
+    let patched = false;
+    for (let attempt = 0; attempt < PATCH_ATTEMPTS && !patched; attempt++) {
+      const cached = await readCache(dataset);
+      if (!cached) {
+        patched = true; // Nothing cached yet; the next read loads fresh data.
+        break;
+      }
+      const rows = cached.data.rows.filter((r) => rowKey(r) !== key);
+      if (row) rows.push(row);
+      patched = await writeCache(dataset, { ...cached.data, rows }, cached.etag);
     }
-    const rows = cached.data.rows.filter((r) => rowKey(r) !== key);
-    if (row) rows.push(row);
-    patched = await writeCache(dataset, { ...cached.data, rows }, cached.etag);
+    if (!patched) await dropCache(dataset);
+  } catch (error) {
+    // The Firestore write already landed; a stale cache is the only casualty.
+    console.error(`[adminData] cache patch failed for ${dataset}:`, error);
   }
-  if (!patched) await dropCache(dataset);
 
   await bumpVersions([dataset]);
   return row;
