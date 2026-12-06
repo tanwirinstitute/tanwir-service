@@ -1,6 +1,6 @@
 import { getDb } from "@/lib/firebase";
 import { getCourseListPrice } from "@/lib/coursePricing";
-import { fetchOrders } from "@/lib/squarespace";
+import { fetchOrders, fetchProductsByIds } from "@/lib/squarespace";
 import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, deriveTerm } from "./academicTerm";
 import type { SquarespaceLineItem, SquarespaceOrder } from "@/types/squarespace";
 
@@ -91,6 +91,23 @@ function groupEnrollments(orders: SquarespaceOrder[]): Enrollment[] {
   return [...byLineItem.values()];
 }
 
+/**
+ * Current Squarespace tags per product, for products whose name doesn't say
+ * the term (e.g. "Taqwa for Teens", tagged "Spring Session") — see
+ * deriveTerm. Paywall products have no Products API counterpart, so they're
+ * skipped.
+ */
+async function fetchProductTags(enrollments: Enrollment[]): Promise<Map<string, string[]>> {
+  const ids = new Set<string>();
+  for (const { lineItem } of enrollments) {
+    if (lineItem.productId && lineItem.lineItemType !== "PAYWALL_PRODUCT") ids.add(lineItem.productId);
+  }
+  const tags = new Map<string, string[]>();
+  if (ids.size === 0) return tags;
+  for (const product of await fetchProductsByIds([...ids])) tags.set(product.id, product.tags ?? []);
+  return tags;
+}
+
 /** Same day next month, clamped to the month's end (Jan 31 -> Feb 28). */
 function addOneMonth(iso: string): Date {
   const date = new Date(iso);
@@ -120,13 +137,16 @@ export async function findLapsedPaymentPlans(now = new Date()): Promise<LapsedPl
   const lapsed: Omit<LapsedPlan, "firstName" | "lastName" | "phone">[] = [];
   const missingPrice = new Set<string>();
 
-  for (const { lineItem, orders: installments } of groupEnrollments(orders)) {
+  const enrollments = groupEnrollments(orders);
+  const productTags = await fetchProductTags(enrollments);
+
+  for (const { lineItem, orders: installments } of enrollments) {
     const first = installments[0];
     const plan = lineItem.variantOptions?.find((o) => o.optionName === "Plan")?.value;
-    const term = deriveTerm(lineItem.productName, plan, first.createdOn);
+    const term = deriveTerm(lineItem.productName, plan, first.createdOn, productTags.get(lineItem.productId));
     if (term.academicYear !== academicYear) continue;
 
-    const listPrice = getCourseListPrice(lineItem.productName);
+    const listPrice = getCourseListPrice(lineItem.productName, term.semester);
     if (listPrice === null) {
       if (installments.length > 1) missingPrice.add(lineItem.productName);
       continue;

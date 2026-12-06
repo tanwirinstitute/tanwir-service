@@ -174,6 +174,8 @@ export interface CourseDiscountLine {
 export interface CoursePurchase {
   id: string;
   productName: string;
+  /** The course record's stored semester — picks a per-semester price (see coursePricing.ts). */
+  semester: string | null;
   pricePaidValue: number;
   discountLines: CourseDiscountLine[];
   /** From @/lib/enrolleeNames(formResponses) — [] when the order predates that checkout question. */
@@ -183,6 +185,7 @@ export interface CoursePurchase {
 export interface FaidRedemption {
   courseId: string;
   productName: string;
+  semester: string | null;
   promoCode: string;
   faid: FaidCode;
   amountValue: number;
@@ -199,6 +202,7 @@ export function extractFaidRedemptions(courses: CoursePurchase[]): FaidRedemptio
       out.push({
         courseId: course.id,
         productName: course.productName,
+        semester: course.semester,
         promoCode: line.promoCode,
         faid,
         amountValue: line.amountValue,
@@ -274,7 +278,7 @@ export function matchScholarshipToDiscount(
  * (see module docblock). Null when the course isn't in coursePricing.ts yet.
  */
 export function committedAmount(redemption: FaidRedemption): number | null {
-  const listPrice = getCourseListPrice(redemption.productName);
+  const listPrice = getCourseListPrice(redemption.productName, redemption.semester);
   if (listPrice === null) return null;
   return (listPrice * redemption.faid.percentage) / 100;
 }

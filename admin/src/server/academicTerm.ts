@@ -106,9 +106,30 @@ function matchName(text: string): Semester | null {
   return null;
 }
 
-/** Semester + academic year for a course, computed together (see nearestCycleStartYear). */
-export function deriveTerm(productName: string, plan: string | undefined, purchasedOn: string): Term {
-  const semester = matchName(productName) ?? (plan ? matchName(plan) : null);
+function matchTags(tags: readonly string[]): Semester | null {
+  for (const tag of tags) {
+    const semester = matchName(tag);
+    if (semester) return semester;
+  }
+  return null;
+}
+
+/**
+ * Semester + academic year for a course, computed together (see
+ * nearestCycleStartYear). Term sources in priority order: product name,
+ * the purchaser's "Plan" variant, then the product's Squarespace tags
+ * (e.g. the Spring 2027 "Taqwa for Teens" product is tagged "Spring
+ * Session" rather than named with it), then the purchase date. Tags are
+ * read off the product as it is at sync time, not as it was at purchase —
+ * fine since the sync runs within minutes of an order.
+ */
+export function deriveTerm(
+  productName: string,
+  plan: string | undefined,
+  purchasedOn: string,
+  productTags: readonly string[] = []
+): Term {
+  const semester = matchName(productName) ?? (plan ? matchName(plan) : null) ?? matchTags(productTags);
 
   if (semester === "Full Year") {
     const date = new Date(purchasedOn);

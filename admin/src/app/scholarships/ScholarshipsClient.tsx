@@ -250,6 +250,7 @@ export default function ScholarshipsClient() {
           const purchase: CoursePurchase = {
             id: docSnap.id,
             productName: data.productName,
+            semester: data.semester ?? null,
             pricePaidValue: Number.isNaN(pricePaidValue) ? 0 : pricePaidValue,
             discountLines: (data.discountLines ?? []).map((d) => ({
               promoCode: d.promoCode,

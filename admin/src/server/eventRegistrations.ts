@@ -36,6 +36,7 @@ export type EventMatch = EventRegistrationRecord["matchedBy"] | null;
  */
 export function createEventClassifier() {
   const taggedProductIds = new Set<string>();
+  const tagsByProductId = new Map<string, string[]>();
 
   return {
     async prime(orders: SquarespaceOrder[]): Promise<void> {
@@ -51,6 +52,7 @@ export function createEventClassifier() {
 
       const products = await fetchProductsByIds([...ids]);
       for (const product of products) {
+        tagsByProductId.set(product.id, product.tags ?? []);
         if ((product.tags ?? []).some((tag) => tag.trim().toLowerCase() === EVENT_PRODUCT_TAG)) {
           taggedProductIds.add(product.id);
         }
@@ -61,6 +63,15 @@ export function createEventClassifier() {
       if (taggedProductIds.has(lineItem.productId)) return "tag";
       if (LEGACY_EVENT_PRODUCT_NAMES.has(lineItem.productName?.trim())) return "legacy";
       return null;
+    },
+
+    /**
+     * The product's current Squarespace tags, as fetched by `prime` — empty
+     * for paywall products (no Products API counterpart) and deleted
+     * products. Course sync reads term tags ("Spring Session") off these.
+     */
+    productTags(productId: string): string[] {
+      return tagsByProductId.get(productId) ?? [];
     },
   };
 }

@@ -16,6 +16,18 @@
 // "Taqwa for Teens Semester)").
 const TERM_NAME_PATTERN = /\(?\s*(full\s*year|fall|spring|summer)(\s+(session|semester))?\s*\)?/gi;
 
+/**
+ * Squarespace product names aren't consistent across sessions: the Spring
+ * 2027 Foundations product went live (Dec 2026) as "Foundations 1 | Spring
+ * Session", not "Foundations Year 1 | Spring Session" like its Fall/Full
+ * Year siblings. Canonicalize those spellings so every session of the same
+ * course shares one display name (and so PROGRAM_BY_COURSE below, rosters,
+ * the Email Console, and scholarship matching all still recognize it).
+ */
+const COURSE_NAME_ALIASES: Array<{ pattern: RegExp; replacement: string }> = [
+  { pattern: /^Foundations\s+(?:Year\s+)?(\d+)$/i, replacement: "Foundations Year $1" },
+];
+
 export function normalizeCourseName(productName: string): string {
   const stripped = productName
     .replace(TERM_NAME_PATTERN, " ")
@@ -24,7 +36,9 @@ export function normalizeCourseName(productName: string): string {
     .trim();
   // Fall back to the original if stripping ate the entire name (e.g. a
   // product literally just named "Fall").
-  return stripped || productName.trim();
+  if (!stripped) return productName.trim();
+  const alias = COURSE_NAME_ALIASES.find(({ pattern }) => pattern.test(stripped));
+  return alias ? stripped.replace(alias.pattern, alias.replacement) : stripped;
 }
 
 /**

@@ -137,10 +137,10 @@ function flattenVariantOptions(options: SquarespaceVariantOption[] | null | unde
   return result;
 }
 
-function buildCourseRecord(order: SquarespaceOrder, lineItem: SquarespaceLineItem): CourseRecord {
+function buildCourseRecord(order: SquarespaceOrder, lineItem: SquarespaceLineItem, productTags: string[]): CourseRecord {
   const purchasedOn = order.createdOn;
   const variantOptions = flattenVariantOptions(lineItem.variantOptions);
-  const { semester, academicYear } = deriveTerm(lineItem.productName, variantOptions.Plan, purchasedOn);
+  const { semester, academicYear } = deriveTerm(lineItem.productName, variantOptions.Plan, purchasedOn, productTags);
 
   return {
     orderId: order.id,
@@ -332,7 +332,7 @@ export async function runCourseSync(options?: RunCourseSyncOptions): Promise<Syn
           continue;
         }
 
-        await courseRef.set(buildCourseRecord(order, lineItem));
+        await courseRef.set(buildCourseRecord(order, lineItem, eventClassifier.productTags(lineItem.productId)));
         summary.coursesSynced++;
       }
     } catch (error) {

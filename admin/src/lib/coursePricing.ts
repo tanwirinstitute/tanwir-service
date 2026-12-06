@@ -21,6 +21,15 @@ export const COURSE_LIST_PRICES: Record<string, number> = {
   "Foundations Year 1 | Fall Session": 250,
   "Foundations Year 2 | Full Year": 400,
   "Foundations Year 2 | Fall Session": 250,
+  // Spring 2027 sessions (added Dec 2026). Priced the same as the Fall
+  // Session — unconfirmed by the committee. The Foundations product went
+  // live as "Foundations 1 | ..."; the "Year" spellings are listed too in
+  // case the other two use them.
+  "Foundations 1 | Spring Session": 250,
+  "Foundations 2 | Spring Session": 250,
+  "Foundations Year 1 | Spring Session": 250,
+  "Foundations Year 2 | Spring Session": 250,
+  "The Journey | Spring Session": 250,
   "The Journey | Full Year": 400,
   "The Journey | Fall Session": 250,
   "Advanced Studies | Full Year": 500,
@@ -31,6 +40,19 @@ export const COURSE_LIST_PRICES: Record<string, number> = {
   "Taqwa for Teens (Spring Semester)": 250,
 };
 
-export function getCourseListPrice(productName: string): number | null {
-  return COURSE_LIST_PRICES[productName] ?? null;
+/**
+ * Per-semester overrides, checked before COURSE_LIST_PRICES, for products
+ * whose name doesn't say the term. The "Taqwa for Teens" product was a
+ * $500 full-year listing, then (Dec 2026) became the $250 Spring Session
+ * listing under the same name, tagged "Spring Session" in Squarespace — so
+ * the semester stored on the course record is the only way to tell them
+ * apart. Keyed by `${productName}|${semester}`.
+ */
+const SEMESTER_LIST_PRICES: Record<string, number> = {
+  "Taqwa for Teens|Spring": 250,
+};
+
+export function getCourseListPrice(productName: string, semester?: string | null): number | null {
+  const bySemester = semester ? SEMESTER_LIST_PRICES[`${productName}|${semester}`] : undefined;
+  return bySemester ?? COURSE_LIST_PRICES[productName] ?? null;
 }
