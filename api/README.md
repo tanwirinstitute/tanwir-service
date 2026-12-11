@@ -72,7 +72,7 @@ Response:
 
 1. Install dependencies: `npm install`
 2. Create a `.env` with:
-   - `SQUARESPACE_API_KEY` — Settings > Advanced > API Keys, needs the **Discounts** read/write scope (a separate scope from the Orders-read key `admin/` uses)
+   - `SQUARESPACE_API_KEY` — Settings > Advanced > API Keys, needs **Discounts** read/write plus **Orders**, **Profiles** and **Products** read (one key for discount codes, the course/contact syncs and lapsed plans)
    - `SQUARESPACE_API_URL` — defaults to `https://api.squarespace.com`
    - `SQUARESPACE_USER_AGENT` — sent as the required `User-Agent` header on Squarespace API calls
    - `SYNC_API_TOKEN` — shared secret required on every endpoint; must match `SYNC_API_TOKEN` in `admin/.env`

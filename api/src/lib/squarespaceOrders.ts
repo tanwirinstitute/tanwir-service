@@ -7,9 +7,11 @@ import type {
   SquarespaceProfilesResponse,
 } from "@tanwir/shared/types/squarespaceOrders";
 
-const SQUARESPACE_API_URL = process.env.SQUARESPACE_ORDERS_API_URL || "https://api.squarespace.com/1.0";
-// The Products API is only served under v2, unlike Orders/Profiles above.
-const SQUARESPACE_PRODUCTS_API_URL = SQUARESPACE_API_URL.replace(/\/1\.0\/?$/, "/v2");
+// Same unversioned base URL and key as the Discounts API (lib/squarespace.ts).
+// Orders/Profiles are served under /1.0; Products only under /v2.
+const SQUARESPACE_BASE_URL = (process.env.SQUARESPACE_API_URL || "https://api.squarespace.com").replace(/\/+$/, "");
+const SQUARESPACE_API_URL = `${SQUARESPACE_BASE_URL}/1.0`;
+const SQUARESPACE_PRODUCTS_API_URL = `${SQUARESPACE_BASE_URL}/v2`;
 const PRODUCTS_PER_REQUEST = 50;
 
 /**
@@ -19,9 +21,9 @@ const PRODUCTS_PER_REQUEST = 50;
  * the first request includes them.
  */
 export async function fetchOrders(modifiedAfter: string, modifiedBefore: string): Promise<SquarespaceOrder[]> {
-  const apiKey = process.env.SQUARESPACE_ORDERS_API_KEY;
+  const apiKey = process.env.SQUARESPACE_API_KEY;
   if (!apiKey) {
-    throw new Error("SQUARESPACE_ORDERS_API_KEY is not set");
+    throw new Error("SQUARESPACE_API_KEY is not set");
   }
 
   const orders: SquarespaceOrder[] = [];
@@ -60,9 +62,9 @@ export async function fetchOrders(modifiedAfter: string, modifiedBefore: string)
  * falling back to billing names.
  */
 export async function fetchProfileByEmail(email: string): Promise<SquarespaceProfile | null> {
-  const apiKey = process.env.SQUARESPACE_ORDERS_API_KEY;
+  const apiKey = process.env.SQUARESPACE_API_KEY;
   if (!apiKey) {
-    throw new Error("SQUARESPACE_ORDERS_API_KEY is not set");
+    throw new Error("SQUARESPACE_API_KEY is not set");
   }
 
   const url = `${SQUARESPACE_API_URL}/profiles?filter=${encodeURIComponent(`email,${email}`)}`;
@@ -123,9 +125,9 @@ async function fetchProductsRequest(ids: string[], apiKey: string): Promise<Squa
  * permission; a 403 is surfaced loudly, same as fetchProfileByEmail.
  */
 export async function fetchProductsByIds(ids: string[]): Promise<SquarespaceProduct[]> {
-  const apiKey = process.env.SQUARESPACE_ORDERS_API_KEY;
+  const apiKey = process.env.SQUARESPACE_API_KEY;
   if (!apiKey) {
-    throw new Error("SQUARESPACE_ORDERS_API_KEY is not set");
+    throw new Error("SQUARESPACE_API_KEY is not set");
   }
 
   const products: SquarespaceProduct[] = [];
