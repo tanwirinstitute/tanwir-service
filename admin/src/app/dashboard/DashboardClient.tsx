@@ -263,9 +263,11 @@ export default function DashboardClient() {
   const [query, setQuery] = useState("");
   const [yearFilter, setYearFilter] = useState<YearFilter>("upcoming");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  // Narrows to Spring sessions only, alongside the status filter (e.g.
-  // "Needs pickup" + "Spring only" = who still needs spring materials).
-  // Full Year split courses count via their derived Spring session.
+  // Spring-only registrants: Spring sessions of students with no Fall
+  // session in the selected registration year. Any Full Year purchase
+  // starts in Fall, so those students are excluded too. Combines with the status
+  // filter ("Needs pickup" + "Spring only" = new spring students still
+  // needing materials).
   const [springOnly, setSpringOnly] = useState(false);
   const [genderFilter, setGenderFilter] = useState<string>("all");
   const [courseFilter, setCourseFilter] = useState<string>("all");
@@ -362,6 +364,12 @@ export default function DashboardClient() {
         // is per-session, so it's applied after expanding each surviving
         // course into its session entries (one for most courses, two for a
         // Full Year split course).
+        const yearSessions = student.courses
+          .filter((c) => courseMatchesYear(c, yearFilter))
+          .flatMap((c) => courseSessionEntries(c));
+        if (springOnly && yearSessions.some((entry) => entry.semester === "Fall" || entry.semester === "Full Year")) {
+          return { ...student, matchingSessions: [] as SessionEntry[] };
+        }
         const matchingSessions = student.courses
           .filter((c) => courseMatchesYear(c, yearFilter) && courseMatchesGender(c, genderFilter) && courseMatchesCourseName(c, courseFilter))
           .flatMap((c) => courseSessionEntries(c))
@@ -585,7 +593,7 @@ export default function DashboardClient() {
             className={springOnly ? "segmented-btn active" : "segmented-btn"}
             aria-pressed={springOnly}
             onClick={() => setSpringOnly((on) => !on)}
-            title="Show Spring sessions only, including the Spring half of Full Year courses"
+            title="Show students registered for Spring only: anyone with a Fall registration (including Full Year) is hidden"
           >
             Spring only
           </button>
