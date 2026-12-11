@@ -8,10 +8,11 @@ export interface Term {
 /**
  * Many products already state their term in the name ("... Fall Session",
  * "(Spring)", "2026 | Summer | ..."); trust that over the purchase date when
- * present. Some products (e.g. "Associates Program", "Prophetic Guidance")
+ * present. Some products (e.g. "Prophetic Guidance")
  * don't state a term in the name at all — the customer picks it via a
  * "Plan" variant option instead ("Full Year", "Fall Semester", ...), checked
  * next. Only products with neither fall back to the purchase date.
+ * (Associates Program is always Full Year; see FULL_YEAR_PROGRAM_PATTERNS.)
  * "full year" is checked first since e.g. "Foundations Year 1 | Full Year"
  * would otherwise never match a bare "year" pattern we don't use, but does
  * no harm to check first regardless.
@@ -99,6 +100,21 @@ function nearestCycleStartYear(semester: NamedSemester, purchasedOn: string): nu
   return best;
 }
 
+/**
+ * Programs sold only as a full-year enrollment. Their products don't name a
+ * term and their Plan option is a payment choice, not a semester, so without
+ * this they'd fall back to the purchase date and land on Fall or Spring
+ * depending on when the student paid. Registration for the next year opens
+ * in early summer (Jun 2026 purchases were all for 2026-2027), so a purchase
+ * from May on counts toward the cycle starting that July.
+ */
+const FULL_YEAR_PROGRAM_EARLY_REGISTRATION_MONTH = 5;
+const FULL_YEAR_PROGRAM_PATTERNS: RegExp[] = [/^\s*associates program\b/i];
+
+function isFullYearProgram(productName: string): boolean {
+  return FULL_YEAR_PROGRAM_PATTERNS.some((pattern) => pattern.test(productName));
+}
+
 function matchName(text: string): Semester | null {
   for (const { pattern, semester } of NAME_PATTERNS) {
     if (pattern.test(text)) return semester;
@@ -129,6 +145,14 @@ export function deriveTerm(
   purchasedOn: string,
   productTags: readonly string[] = []
 ): Term {
+  if (isFullYearProgram(productName)) {
+    const date = new Date(purchasedOn);
+    const month = date.getUTCMonth() + 1;
+    const year = date.getUTCFullYear();
+    const cycleStartYear = month >= FULL_YEAR_PROGRAM_EARLY_REGISTRATION_MONTH ? year : year - 1;
+    return { semester: "Full Year", academicYear: `${cycleStartYear}-${cycleStartYear + 1}` };
+  }
+
   const semester = matchName(productName) ?? (plan ? matchName(plan) : null) ?? matchTags(productTags);
 
   if (semester === "Full Year") {
