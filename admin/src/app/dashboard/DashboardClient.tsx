@@ -263,6 +263,10 @@ export default function DashboardClient() {
   const [query, setQuery] = useState("");
   const [yearFilter, setYearFilter] = useState<YearFilter>("upcoming");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  // Narrows to Spring sessions only, alongside the status filter (e.g.
+  // "Needs pickup" + "Spring only" = who still needs spring materials).
+  // Full Year split courses count via their derived Spring session.
+  const [springOnly, setSpringOnly] = useState(false);
   const [genderFilter, setGenderFilter] = useState<string>("all");
   const [courseFilter, setCourseFilter] = useState<string>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -361,7 +365,7 @@ export default function DashboardClient() {
         const matchingSessions = student.courses
           .filter((c) => courseMatchesYear(c, yearFilter) && courseMatchesGender(c, genderFilter) && courseMatchesCourseName(c, courseFilter))
           .flatMap((c) => courseSessionEntries(c))
-          .filter((entry) => sessionMatchesStatus(entry, statusFilter))
+          .filter((entry) => sessionMatchesStatus(entry, statusFilter) && (!springOnly || entry.semester === "Spring"))
           .sort((a, b) => (a.course.purchasedOn < b.course.purchasedOn ? 1 : -1) || semesterRank(a.semester) - semesterRank(b.semester));
         return { ...student, matchingSessions };
       })
@@ -375,7 +379,7 @@ export default function DashboardClient() {
           .includes(q);
       })
       .sort((a, b) => a.email.localeCompare(b.email));
-  }, [students, courses, query, yearFilter, statusFilter, genderFilter, courseFilter]);
+  }, [students, courses, query, yearFilter, statusFilter, springOnly, genderFilter, courseFilter]);
 
   const registrationStats = useMemo(() => {
     let needsPickup = 0;
@@ -464,7 +468,7 @@ export default function DashboardClient() {
     return <DashboardSkeleton />;
   }
 
-  const filtersActive = query.trim() !== "" || statusFilter !== "all" || genderFilter !== "all" || courseFilter !== "all";
+  const filtersActive = query.trim() !== "" || statusFilter !== "all" || springOnly || genderFilter !== "all" || courseFilter !== "all";
 
   return (
     <main className="dashboard-shell">
@@ -573,6 +577,18 @@ export default function DashboardClient() {
               {option.label}
             </button>
           ))}
+        </div>
+
+        <div className="segmented" role="group" aria-label="Session">
+          <button
+            type="button"
+            className={springOnly ? "segmented-btn active" : "segmented-btn"}
+            aria-pressed={springOnly}
+            onClick={() => setSpringOnly((on) => !on)}
+            title="Show Spring sessions only, including the Spring half of Full Year courses"
+          >
+            Spring only
+          </button>
         </div>
       </div>
 
