@@ -1,3 +1,6 @@
+import { semesterFromName } from "./academicTerm";
+import { normalizeCourseName } from "./coursePrograms";
+
 /**
  * Full (list) price per course offering, by exact Squarespace productName.
  * Not derivable from Firestore or the Squarespace Orders API — an order's
@@ -52,7 +55,30 @@ const SEMESTER_LIST_PRICES: Record<string, number> = {
   "Taqwa for Teens|Spring": 250,
 };
 
+/**
+ * Spelling-independent key: normalized course name + the term the name
+ * states. "26/27 | Foundations Year 1 | Full Year" and "Foundations Year 1 |
+ * Full Year" share a key, as do "26/27 | Associates Program | Year 1" and
+ * "Associates Program - Year 1", so renaming a product or pricing plan in
+ * Squarespace doesn't lose its price.
+ */
+function canonicalPriceKey(productName: string): string {
+  return `${normalizeCourseName(productName).toLowerCase()}|${semesterFromName(productName) ?? ""}`;
+}
+
+let canonicalPrices: Map<string, number> | null = null;
+function canonicalListPrice(productName: string): number | null {
+  if (!canonicalPrices) {
+    canonicalPrices = new Map();
+    for (const [name, price] of Object.entries(COURSE_LIST_PRICES)) {
+      const key = canonicalPriceKey(name);
+      if (!canonicalPrices.has(key)) canonicalPrices.set(key, price);
+    }
+  }
+  return canonicalPrices.get(canonicalPriceKey(productName)) ?? null;
+}
+
 export function getCourseListPrice(productName: string, semester?: string | null): number | null {
   const bySemester = semester ? SEMESTER_LIST_PRICES[`${productName}|${semester}`] : undefined;
-  return bySemester ?? COURSE_LIST_PRICES[productName] ?? null;
+  return bySemester ?? COURSE_LIST_PRICES[productName] ?? canonicalListPrice(productName);
 }

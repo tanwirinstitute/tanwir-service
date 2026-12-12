@@ -26,10 +26,21 @@ const TERM_NAME_PATTERN = /\(?\s*(full\s*year|fall|spring|summer)(\s+(session|se
  */
 const COURSE_NAME_ALIASES: Array<{ pattern: RegExp; replacement: string }> = [
   { pattern: /^Foundations\s+(?:Year\s+)?(\d+)$/i, replacement: "Foundations Year $1" },
+  // Dec 2026 products: "2026 | Associates Year 1".
+  { pattern: /^Associates\s+Year\s+(\d+)$/i, replacement: "Associates Program Year $1" },
 ];
+
+/**
+ * Leading year label on a product or pricing-plan name: "26/27 | ..."
+ * (pricing plans, standardized Dec 2026) or "2026 | ..." (products). The
+ * year lives on the course record (academicYear), so it's not part of the
+ * course's name.
+ */
+export const NAME_YEAR_PREFIX_PATTERN = /^\s*(?:\d{2}\/\d{2}|\d{4})\s*[|:–—-]\s*/;
 
 export function normalizeCourseName(productName: string): string {
   const stripped = productName
+    .replace(NAME_YEAR_PREFIX_PATTERN, "")
     .replace(TERM_NAME_PATTERN, " ")
     .replace(/[|:–—-]+/g, " ")
     .replace(/\s{2,}/g, " ")

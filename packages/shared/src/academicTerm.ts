@@ -109,10 +109,34 @@ function nearestCycleStartYear(semester: NamedSemester, purchasedOn: string): nu
  * from May on counts toward the cycle starting that July.
  */
 const FULL_YEAR_PROGRAM_EARLY_REGISTRATION_MONTH = 5;
-const FULL_YEAR_PROGRAM_PATTERNS: RegExp[] = [/^\s*associates program\b/i];
+const FULL_YEAR_PROGRAM_PATTERNS: RegExp[] = [
+  // "Associates Program - Year 1", "26/27 | Associates Program | Year 1",
+  // "2026 | Associates Year 1". Not "Associates Post Grad", which has a
+  // Fall Session option.
+  /^\s*(?:(?:\d{2}\/\d{2}|\d{4})\s*\|\s*)?associates\s+(?:program\b|year\s+\d)/i,
+];
 
 function isFullYearProgram(productName: string): boolean {
   return FULL_YEAR_PROGRAM_PATTERNS.some((pattern) => pattern.test(productName));
+}
+
+/**
+ * "26/27 | Foundations Year 1 | Full Year" -> "2026-2027". Pricing plans
+ * carry their academic year in the name (standardized Dec 2026); trust it
+ * over any purchase-date math. Four-digit "2026 | ..." product prefixes
+ * aren't used: they name the calendar year the term runs in, which the
+ * semester logic below already handles.
+ */
+export function academicYearFromName(name: string): string | null {
+  const m = /^\s*(\d{2})\/(\d{2})\s*\|/.exec(name);
+  if (!m || Number(m[2]) !== (Number(m[1]) + 1) % 100) return null;
+  const start = 2000 + Number(m[1]);
+  return `${start}-${start + 1}`;
+}
+
+/** The semester a product/plan name states ("Fall Session", "Full Year", ...), if any. */
+export function semesterFromName(text: string): Semester | null {
+  return matchName(text);
 }
 
 function matchName(text: string): Semester | null {
@@ -144,6 +168,17 @@ export function deriveTerm(
   plan: string | undefined,
   purchasedOn: string,
   productTags: readonly string[] = []
+): Term {
+  const term = deriveTermFromSources(productName, plan, purchasedOn, productTags);
+  const namedYear = academicYearFromName(productName);
+  return namedYear ? { ...term, academicYear: namedYear } : term;
+}
+
+function deriveTermFromSources(
+  productName: string,
+  plan: string | undefined,
+  purchasedOn: string,
+  productTags: readonly string[]
 ): Term {
   if (isFullYearProgram(productName)) {
     const date = new Date(purchasedOn);
