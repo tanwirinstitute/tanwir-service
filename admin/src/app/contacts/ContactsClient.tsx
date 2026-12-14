@@ -173,7 +173,7 @@ export default function ContactsClient() {
   // whenever a sync changes it.
   const contactsData = useAdminDataset<ContactRecord>("contacts", signedIn);
 
-  // 401/403: session expired or removed from authorizedUsers — log in again.
+  // 401/403: session expired or removed from administrators — log in again.
   const dataError = contactsData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;

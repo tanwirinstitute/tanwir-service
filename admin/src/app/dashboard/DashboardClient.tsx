@@ -302,7 +302,7 @@ export default function DashboardClient() {
   const { upsertRow: upsertCourse } = courseData;
 
   // A 401/403 means the session expired or the user was removed from
-  // authorizedUsers after signing in — force a fresh login.
+  // administrators after signing in — force a fresh login.
   const dataError = studentData.error ?? courseData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;

@@ -31,7 +31,7 @@ export async function callTanwirApi<T>(path: string): Promise<T> {
   return json as T;
 }
 
-/** Whether `uid` is in authorizedUsers/ (checked by the api). */
+/** Whether `uid` is in administrators/ (checked by the api). */
 export async function isAuthorizedAdmin(uid: string): Promise<boolean> {
   const { authorized } = await callTanwirApi<{ authorized: boolean }>(`/api/auth/authorized/${encodeURIComponent(uid)}`);
   return authorized;

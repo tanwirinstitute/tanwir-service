@@ -18,18 +18,28 @@ export type Caller =
 export type AdminUser = Extract<Caller, { kind: "user" }>;
 
 /**
- * How long an authorizedUsers lookup is trusted per server instance. Removing
- * someone from authorizedUsers takes effect within this window (their
+ * The admin dashboard's allow-list: one doc per admin, keyed by Firebase uid.
+ * Deliberately separate from authorizedUsers/, which the student app shares
+ * and where users can create their own doc — membership there must never
+ * grant dashboard access. Clients can't write this collection
+ * (firestore.rules); add or remove admins from the Firebase console or
+ * api/scripts/migrate-administrators.mjs.
+ */
+const ADMINISTRATORS_COLLECTION = "administrators";
+
+/**
+ * How long an administrators lookup is trusted per server instance. Removing
+ * someone from administrators takes effect within this window (their
  * Firebase ID token itself also expires hourly).
  */
 const AUTHORIZED_TTL_MS = 5 * 60 * 1000;
 const authorizedCache = new Map<string, { authorized: boolean; checkedAt: number }>();
 
-/** Whether `uid` is listed in authorizedUsers/ (the admin dashboard's allow-list). */
-export async function isAuthorizedUser(uid: string): Promise<boolean> {
+/** Whether `uid` is listed in administrators/ (the admin dashboard's allow-list). */
+export async function isAdministrator(uid: string): Promise<boolean> {
   const cached = authorizedCache.get(uid);
   if (cached && Date.now() - cached.checkedAt < AUTHORIZED_TTL_MS) return cached.authorized;
-  const authorized = (await getDb().collection("authorizedUsers").doc(uid).get()).exists;
+  const authorized = (await getDb().collection(ADMINISTRATORS_COLLECTION).doc(uid).get()).exists;
   authorizedCache.set(uid, { authorized, checkedAt: Date.now() });
   return authorized;
 }
@@ -56,7 +66,7 @@ export async function authenticate(request: NextRequest): Promise<Caller | NextR
   } catch {
     return unauthorized(401, "unauthorized");
   }
-  if (!(await isAuthorizedUser(decoded.uid))) return unauthorized(403, "not_authorized");
+  if (!(await isAdministrator(decoded.uid))) return unauthorized(403, "not_authorized");
 
   return {
     kind: "user",

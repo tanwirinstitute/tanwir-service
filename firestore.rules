@@ -118,16 +118,22 @@ service cloud.firestore {
     }
 
     // --- Squarespace course-sync admin dashboard (admin/) ---
-    // Read/write on students and their courses subcollection. Originally
-    // gated by an `admin` custom claim minted via a shared-secret token
-    // (admin/src/server/customToken.ts + adminAuth.ts) — both deleted when
-    // the dashboard switched to Google login + a session cookie checked
-    // against authorizedUsers/{uid} (admin/src/lib/session.ts), so this now
-    // mirrors that same membership check directly (no Role requirement,
-    // unlike isAdmin() above — matches session.ts exactly).
+    // Dashboard access is its own allow-list, administrators/{uid}, kept
+    // apart from authorizedUsers/ above: that collection belongs to the
+    // student app, which lets users create their own doc, so membership
+    // there must never grant dashboard access. Same check as the api's
+    // isAdministrator (api/src/lib/auth.ts).
     function isDashboardAdmin() {
       return request.auth != null &&
-        exists(/databases/$(database)/documents/authorizedUsers/$(request.auth.uid));
+        exists(/databases/$(database)/documents/administrators/$(request.auth.uid));
+    }
+
+    // An admin may read only their own entry. No client writes: admins are
+    // added/removed from the Firebase console or with
+    // api/scripts/migrate-administrators.mjs (firebase-admin bypasses rules).
+    match /administrators/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
     }
 
     match /students/{studentId} {

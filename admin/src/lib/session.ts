@@ -21,7 +21,7 @@ export interface AdminSession {
 
 /**
  * Verifies the request's Firebase session cookie and confirms the user is
- * still listed in `authorizedUsers/{uid}`. Returns null (never throws) when
+ * still listed in `administrators/{uid}`. Returns null (never throws) when
  * there's no cookie, it's invalid/expired/revoked, or the user isn't
  * authorized. Wrapped in React `cache` so a single request that checks the
  * session in both the page and a nested component only does the work once.

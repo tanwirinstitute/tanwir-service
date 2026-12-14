@@ -216,7 +216,7 @@ export default function ScholarshipsClient() {
   const scholarshipData = useAdminDataset<ScholarshipRecord>("scholarships", signedIn);
   const courseData = useAdminDataset<CourseRecord>("courses", signedIn);
 
-  // 401/403: session expired or removed from authorizedUsers — log in again.
+  // 401/403: session expired or removed from administrators — log in again.
   const dataError = scholarshipData.error ?? courseData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;

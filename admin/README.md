@@ -6,9 +6,9 @@ Internal ops app for Tanwir Institute. Deployed at `admin.tanwir.institute`, rea
 
 Admin never touches Firestore or Squarespace. Every read and write goes through the api service (`../api`, `api.tanwir.institute`):
 
-- **Browser → api directly**, with the signed-in admin's Firebase ID token (`src/lib/tanwirApiClient.ts`). The api verifies the token and `authorizedUsers/{uid}` on every call, and allows this origin via CORS (`ADMIN_ORIGINS`).
+- **Browser → api directly**, with the signed-in admin's Firebase ID token (`src/lib/tanwirApiClient.ts`). The api verifies the token and `administrators/{uid}` on every call, and allows this origin via CORS (`ADMIN_ORIGINS`).
 - **Cached datasets** (students, courses, scholarships, contacts, eventRegistrations): the api keeps each one in Netlify Blobs and patches it on writes. Screens load them with `useAdminDataset` (`src/lib/adminDataClient.ts`) and listen to one Firestore doc, `cacheVersions/admin`, whose per-dataset counter the api bumps after every write or sync. That's the only browser Firestore read: one doc read per change, instead of a full collection read per tab.
-- **Admin's server** only handles the login session cookie (Firebase Auth) and two server-rendered pages (`/email`, `/lapsed-plans`). It asks the api with `SYNC_API_TOKEN` (`src/server/tanwirApi.ts`), including the `authorizedUsers` check at login.
+- **Admin's server** only handles the login session cookie (Firebase Auth) and two server-rendered pages (`/email`, `/lapsed-plans`). It asks the api with `SYNC_API_TOKEN` (`src/server/tanwirApi.ts`), including the `administrators` check at login.
 - **Moved to the api (Dec 2026):** course/contact syncs, lapsed plans, the Email Console backend (audiences, sending, history, retry) and QR links. The sections below still describe how they behave; their code now lives under `../api/src/server`.
 
 ## Squarespace course sync

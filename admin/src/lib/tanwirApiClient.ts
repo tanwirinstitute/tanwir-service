@@ -5,7 +5,7 @@ import { getClientAuth } from "@/lib/firebaseClient";
 /**
  * The browser calls the api service directly (it owns every Firestore and
  * Squarespace call), authenticated with the signed-in admin's Firebase ID
- * token. The api checks the token and authorizedUsers on every request.
+ * token. The api checks the token and administrators on every request.
  */
 const API_URL = (process.env.NEXT_PUBLIC_TANWIR_API_URL || "https://api.tanwir.institute").replace(/\/$/, "");
 

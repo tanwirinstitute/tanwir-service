@@ -7,7 +7,7 @@ Internal APIs for Tanwir Institute. Deployed at `api.tanwir.institute`, reached 
 This service owns every Firestore and Squarespace call for the admin dashboard (`../admin`, which is UI only). Two kinds of caller:
 
 - **Service** — `Authorization: Bearer $SYNC_API_TOKEN` (GitHub cron, admin's server).
-- **Signed-in admin** — `Authorization: Bearer <Firebase ID token>` straight from the admin browser; verified and checked against `authorizedUsers/{uid}` (cached 5 min per instance) in `src/lib/auth.ts`. CORS for the admin origin is in `src/proxy.ts` (`ADMIN_ORIGINS`).
+- **Signed-in admin** — `Authorization: Bearer <Firebase ID token>` straight from the admin browser; verified and checked against `administrators/{uid}` (cached 5 min per instance) in `src/lib/auth.ts`. CORS for the admin origin is in `src/proxy.ts` (`ADMIN_ORIGINS`).
 
 | Endpoint | Caller | What |
 |---|---|---|

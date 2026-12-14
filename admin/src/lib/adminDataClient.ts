@@ -109,7 +109,7 @@ export function useAdminDataset<T>(dataset: Dataset, enabled: boolean) {
       },
       (cause) => {
         // Can't subscribe (e.g. permission-denied after removal from
-        // authorizedUsers) — surface it the same way as a failed fetch.
+        // administrators) — surface it the same way as a failed fetch.
         setError(new AdminDataError(cause.message, cause.code === "permission-denied" ? 403 : null));
       }
     );

@@ -14,7 +14,7 @@ function tagSpanWithUser(uid: string, email: string | undefined) {
 
 /**
  * POST { idToken } — called by the login page right after a Google popup
- * sign-in. Verifies the ID token, confirms the uid is in authorizedUsers/,
+ * sign-in. Verifies the ID token, confirms the uid is in administrators/,
  * (asked of the api, which owns all Firestore access), then mints a Firebase
  * session cookie and sets it httpOnly. DELETE clears it (sign out). Data
  * access itself is enforced by the api, which checks the browser's Firebase
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
   try {
     authorized = await isAuthorizedAdmin(uid);
   } catch (error) {
-    console.error("authorizedUsers check via api failed:", error);
+    console.error("administrators check via api failed:", error);
     loginCounter.add(1, { outcome: "authorization_check_failed" });
     return NextResponse.json({ error: "authorization_check_failed" }, { status: 502 });
   }
