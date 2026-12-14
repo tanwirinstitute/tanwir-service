@@ -49,7 +49,65 @@ export async function fetchOrders(modifiedAfter: string, modifiedBefore: string)
     url = data.pagination?.hasNextPage ? data.pagination.nextPageUrl ?? null : null;
   }
 
+  const listed = new Set(orders.map((order) => order.id));
+  for (const orderId of await fetchTransactionOrderIds(modifiedAfter, modifiedBefore, apiKey)) {
+    if (listed.has(orderId)) continue;
+    const order = await fetchOrderById(orderId, apiKey);
+    if (order) {
+      orders.push(order);
+      listed.add(orderId);
+    }
+  }
+
   return orders;
+}
+
+/**
+ * Order ids behind every payment in the window, from the Transactions API.
+ * The Orders list leaves out PARTIALLY_PAID orders (confirmed Dec 2026: none
+ * in 877 listed orders, while #1730, a Spring Taqwa for Teens order paid
+ * $125 of $250 up front, could only be fetched by id), so fetchOrders
+ * fetches any order seen here but missing from the list. Needs the
+ * "Transactions" read permission; without it this logs and returns nothing,
+ * so the sync keeps working on listed orders alone.
+ */
+async function fetchTransactionOrderIds(modifiedAfter: string, modifiedBefore: string, apiKey: string): Promise<string[]> {
+  const ids = new Set<string>();
+  let url: string | null =
+    `${SQUARESPACE_API_URL}/commerce/transactions?modifiedAfter=${encodeURIComponent(modifiedAfter)}&modifiedBefore=${encodeURIComponent(modifiedBefore)}`;
+
+  while (url) {
+    const response: Response = await fetch(url, {
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      console.error(`Squarespace Transactions API responded ${response.status}; partially paid orders will be missed: ${body}`);
+      return [];
+    }
+    const data = (await response.json()) as {
+      documents?: Array<{ salesOrderId?: string | null; voided?: boolean }>;
+      pagination?: { hasNextPage?: boolean; nextPageUrl?: string | null };
+    };
+    for (const transaction of data.documents ?? []) {
+      if (transaction.salesOrderId && !transaction.voided) ids.add(transaction.salesOrderId);
+    }
+    url = data.pagination?.hasNextPage ? data.pagination.nextPageUrl ?? null : null;
+  }
+
+  return [...ids];
+}
+
+async function fetchOrderById(orderId: string, apiKey: string): Promise<SquarespaceOrder | null> {
+  const response = await fetch(`${SQUARESPACE_API_URL}/commerce/orders/${encodeURIComponent(orderId)}`, {
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`Squarespace API responded ${response.status} for order ${orderId}: ${body}`);
+  }
+  return (await response.json()) as SquarespaceOrder;
 }
 
 /**
