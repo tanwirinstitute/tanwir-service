@@ -20,6 +20,26 @@ export interface AdminSession {
 }
 
 /**
+ * Every page navigation is server-rendered and gated on the session, and a
+ * full check is two network calls (Firebase Auth revocation check, then the
+ * api's administrators lookup) — often the slowest part of opening a page.
+ * A cookie that passed is trusted for this long per server instance, the
+ * same window the api already uses for its administrators lookup
+ * (api/src/lib/auth.ts), so removing an admin or revoking their session
+ * takes effect within 5 minutes. Expiry is still checked on every request.
+ */
+const VERIFIED_TTL_MS = 5 * 60 * 1000;
+const verifiedSessions = new Map<string, { session: AdminSession; expiresAt: number; checkedAt: number }>();
+
+function rememberSession(cookie: string, session: AdminSession, expiresAt: number) {
+  const now = Date.now();
+  for (const [key, entry] of verifiedSessions) {
+    if (now - entry.checkedAt >= VERIFIED_TTL_MS || now >= entry.expiresAt) verifiedSessions.delete(key);
+  }
+  verifiedSessions.set(cookie, { session, expiresAt, checkedAt: now });
+}
+
+/**
  * Verifies the request's Firebase session cookie and confirms the user is
  * still listed in `administrators/{uid}`. Returns null (never throws) when
  * there's no cookie, it's invalid/expired/revoked, or the user isn't
@@ -30,17 +50,26 @@ export const verifySession = cache(async (): Promise<AdminSession | null> => {
   const cookie = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
   if (!cookie) return null;
 
+  const remembered = verifiedSessions.get(cookie);
+  if (remembered) {
+    const now = Date.now();
+    if (now - remembered.checkedAt < VERIFIED_TTL_MS && now < remembered.expiresAt) return remembered.session;
+    verifiedSessions.delete(cookie);
+  }
+
   try {
     // checkRevoked: true also rejects the cookie right after a sign-out /
     // token revocation, not just on expiry.
     const decoded = await getAdminAuth().verifySessionCookie(cookie, true);
     if (!(await isAuthorizedAdmin(decoded.uid))) return null;
 
-    return {
+    const session = {
       uid: decoded.uid,
       email: decoded.email ?? null,
       name: (decoded.name as string | undefined) ?? null,
     };
+    rememberSession(cookie, session, decoded.exp * 1000);
+    return session;
   } catch {
     return null;
   }
