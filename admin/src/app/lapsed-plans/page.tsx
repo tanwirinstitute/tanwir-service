@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/session";
 import { callTanwirApi } from "@/server/tanwirApi";
-import type { LapsedPlansReport } from "@tanwir/shared/types/lapsedPlans";
+import { lapsedPlansReportSchema, type LapsedPlansReport } from "@tanwir/shared/types/lapsedPlans";
 import LapsedPlansClient from "./LapsedPlansClient";
+import { z } from "zod";
+import { errorMessage } from "@tanwir/shared/errors";
 
-// Reads the session cookie, so it can never be statically cached.
+const lapsedPlansResponseSchema = z.object({ report: lapsedPlansReportSchema });
+
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
@@ -13,11 +16,6 @@ export const metadata: Metadata = {
   description: "Missed plan payments: reach out within 15 days, or fix cancelled plans",
 };
 
-/**
- * Rendered on the server from the api's /api/lapsed-plans, which builds the
- * report live from the Squarespace Orders API (courseSync only stores an
- * enrollment's first installment, so the full payment history isn't cached).
- */
 export default async function LapsedPlansPage() {
   const session = await verifySession();
   if (!session) {
@@ -27,10 +25,10 @@ export default async function LapsedPlansPage() {
   let report: LapsedPlansReport | null = null;
   let error: string | null = null;
   try {
-    ({ report } = await callTanwirApi<{ report: LapsedPlansReport }>("/api/lapsed-plans"));
+    ({ report } = await callTanwirApi("/api/lapsed-plans", lapsedPlansResponseSchema));
   } catch (err) {
     console.error("Failed to build lapsed payment plans report:", err);
-    error = (err as Error).message;
+    error = errorMessage(err);
   }
 
   return <LapsedPlansClient report={report} error={error} />;

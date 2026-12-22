@@ -1,14 +1,3 @@
-// One-off: the 2026-27 Taqwa for Teens Full Year product (now "26/27 | Full |
-// Taqwa for Teens", tagged "Full Year") was named just "Taqwa for Teens" with
-// no term tag when its Aug-Sep 2026 orders synced, so those enrollments fell
-// back to the purchase date and were stored as Fall. The course sync never
-// rewrites an existing course doc, so this corrects them in place. Only the
-// semester changes; materials pickup state is left alone.
-//
-// Dry run (prints what would change):
-//   node --env-file=admin/.env api/scripts/fix-taqwa-full-year.mjs
-// Apply:
-//   node --env-file=admin/.env api/scripts/fix-taqwa-full-year.mjs --write
 import { createRequire } from "node:module";
 
 const require = createRequire(new URL("../package.json", import.meta.url));
@@ -27,7 +16,6 @@ if (!base64) {
 initializeApp({ credential: cert(JSON.parse(Buffer.from(base64, "base64").toString("utf-8"))) });
 const db = getFirestore();
 
-// Filtered in code: a productId filter on the collection group needs an index.
 const snapshot = await db.collectionGroup("courses").get();
 const batch = db.batch();
 let changed = 0;

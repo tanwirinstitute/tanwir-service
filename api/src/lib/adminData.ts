@@ -1,20 +1,12 @@
 import { getStore, type Store } from "@netlify/blobs";
 import { FieldValue, type DocumentSnapshot } from "firebase-admin/firestore";
+import { z } from "zod";
+import { DATASETS, datasetSchemas, isDataset, type Dataset } from "@tanwir/shared/adminData";
+import { jsonValueSchema, toWire, type JsonValue } from "@tanwir/shared/firestore";
 import { getDb } from "./firebase";
-import { toWire } from "./wire";
+import type { Thrown } from "@tanwir/shared/errors";
 
-/**
- * Cached read models for the admin dashboard. Every admin screen used to
- * open live Firestore listeners over whole collections (students + every
- * course ≈ 1,500 doc reads per tab, per page load). Now this service is the
- * only reader: each dataset is loaded from Firestore once, kept as a single
- * JSON blob in Netlify Blobs, and patched in place on writes.
- *
- * Change notification is pub/sub through one tiny Firestore doc
- * (cacheVersions/admin, one counter per dataset). Open admin tabs listen to
- * that doc only — one read per change — and refetch the dataset from here
- * when its counter moves.
- */
+export { DATASETS, isDataset, type Dataset };
 
 const STUDENTS_COLLECTION = process.env.STUDENTS_COLLECTION || "students";
 const VERSION_DOC = "cacheVersions/admin";
@@ -22,48 +14,57 @@ const STORE_NAME = "admin-data";
 const PATCH_ATTEMPTS = 3;
 const BLOB_TIMEOUT_MS = 4000;
 
-export const DATASETS = ["students", "courses", "scholarships", "contacts", "eventRegistrations"] as const;
-export type Dataset = (typeof DATASETS)[number];
+export type Row = { [key: string]: JsonValue } & { id: string; studentId?: string };
 
-export function isDataset(value: string): value is Dataset {
-  return (DATASETS as readonly string[]).includes(value);
-}
+const rowSchema = z.record(z.string(), jsonValueSchema).and(z.object({ id: z.string(), studentId: z.string().optional() }));
 
-/** One cached row: the doc's fields in wire format, plus its id (and studentId for courses). */
-export type Row = Record<string, unknown> & { id: string; studentId?: string };
+const cachedDatasetSchema = z.object({
+  loadedAt: z.number(),
+  rows: z.array(rowSchema),
+});
+type CachedDataset = z.infer<typeof cachedDatasetSchema>;
 
-interface CachedDataset {
-  loadedAt: number;
-  rows: Row[];
+function studentIdOf(snap: DocumentSnapshot): string | undefined {
+  return snap.ref.parent.parent?.id;
 }
 
 function rowFromSnapshot(dataset: Dataset, snap: DocumentSnapshot): Row {
-  const row: Row = { ...(toWire(snap.data()) as Record<string, unknown>), id: snap.id };
-  if (dataset === "courses") row.studentId = snap.ref.parent.parent!.id;
+  const record = datasetSchemas[dataset].parse(snap.data());
+  const fields = z.record(z.string(), jsonValueSchema).parse(toWire(record));
+  const row: Row = { ...fields, id: snap.id };
+  if (dataset === "courses") row.studentId = studentIdOf(snap);
   return row;
 }
 
-/** Cache key for a row within its dataset (course ids are only unique per student). */
 function rowKey(row: Pick<Row, "id" | "studentId">): string {
   return row.studentId ? `${row.studentId}/${row.id}` : row.id;
+}
+
+function validRows(dataset: Dataset, docs: DocumentSnapshot[]): Row[] {
+  const rows: Row[] = [];
+  for (const doc of docs) {
+    try {
+      rows.push(rowFromSnapshot(dataset, doc));
+    } catch (error) {
+      console.error(`[adminData] skipping ${doc.ref.path}, it doesn't match the ${dataset} schema:`, error);
+    }
+  }
+  return rows;
 }
 
 async function loadFromFirestore(dataset: Dataset): Promise<Row[]> {
   const db = getDb();
   if (dataset === "courses") {
-    // collectionGroup also matches the unrelated top-level "courses"
-    // curriculum catalog — keep only docs nested under students/.
     const snapshot = await db.collectionGroup("courses").get();
-    return snapshot.docs
-      .filter((doc) => doc.ref.path.startsWith(`${STUDENTS_COLLECTION}/`))
-      .map((doc) => rowFromSnapshot(dataset, doc));
+    return validRows(
+      dataset,
+      snapshot.docs.filter((doc) => doc.ref.path.startsWith(`${STUDENTS_COLLECTION}/`))
+    );
   }
   const name = dataset === "students" ? STUDENTS_COLLECTION : dataset;
   const snapshot = await db.collection(name).get();
-  return snapshot.docs.map((doc) => rowFromSnapshot(dataset, doc));
+  return validRows(dataset, snapshot.docs);
 }
-
-// --- Blob store, with an in-memory stand-in outside Netlify (local dev) ---
 
 const memory = new Map<string, { data: CachedDataset; etag: string }>();
 let blobStore: Store | null | undefined;
@@ -73,17 +74,12 @@ function store(): Store | null {
     try {
       blobStore = getStore({ name: STORE_NAME, consistency: "strong" });
     } catch {
-      // MissingBlobsEnvironmentError: not running on Netlify / netlify dev.
       blobStore = null;
     }
   }
   return blobStore;
 }
 
-/**
- * Bounds a Blobs call and logs how long it took. Blobs is only a cache, so a
- * slow or failing store must never take the admin down with it.
- */
 async function timed<T>(label: string, work: Promise<T>): Promise<T> {
   const started = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -104,10 +100,11 @@ async function readCache(dataset: Dataset): Promise<{ data: CachedDataset; etag:
   const s = store();
   if (!s) return memory.get(dataset) ?? null;
   const entry = await timed(`blob get ${dataset}`, s.getWithMetadata(dataset, { type: "json" }));
-  return entry ? { data: entry.data as CachedDataset, etag: entry.etag } : null;
+  if (!entry) return null;
+  const parsed = cachedDatasetSchema.safeParse(entry.data);
+  return parsed.success ? { data: parsed.data, etag: entry.etag } : null;
 }
 
-/** Returns false when onlyIfMatch lost a race with another writer. */
 async function writeCache(dataset: Dataset, data: CachedDataset, onlyIfMatch?: string): Promise<boolean> {
   const s = store();
   if (!s) {
@@ -132,11 +129,8 @@ async function bumpVersions(datasets: Dataset[]): Promise<void> {
     .set(Object.fromEntries(datasets.map((d) => [d, FieldValue.increment(1)])), { merge: true });
 }
 
-// --- Public API ---
-
-/** The cached dataset, loading it from Firestore on a miss. */
 export async function getDataset(dataset: Dataset): Promise<CachedDataset> {
-  const cached = await readCache(dataset).catch((error) => {
+  const cached = await readCache(dataset).catch((error: Thrown) => {
     console.error(`[adminData] cache read failed for ${dataset}, using Firestore:`, error);
     return null;
   });
@@ -144,13 +138,12 @@ export async function getDataset(dataset: Dataset): Promise<CachedDataset> {
   const started = Date.now();
   const data = { loadedAt: Date.now(), rows: await loadFromFirestore(dataset) };
   console.log(`[adminData] firestore load ${dataset} ${data.rows.length} rows ${Date.now() - started}ms`);
-  await writeCache(dataset, data).catch((error) => {
+  await writeCache(dataset, data).catch((error: Thrown) => {
     console.error(`[adminData] cache write failed for ${dataset}:`, error);
   });
   return data;
 }
 
-/** Reloads whole datasets from Firestore (e.g. after a sync) and notifies open admin tabs. */
 export async function reloadDatasets(datasets: Dataset[]): Promise<void> {
   for (const dataset of datasets) {
     await writeCache(dataset, { loadedAt: Date.now(), rows: await loadFromFirestore(dataset) });
@@ -158,22 +151,16 @@ export async function reloadDatasets(datasets: Dataset[]): Promise<void> {
   await bumpVersions(datasets);
 }
 
-/**
- * Re-reads one doc after a write and swaps it into the cached dataset (one
- * Firestore read instead of reloading the collection). Conditional on the
- * blob's etag so two admins saving at once can't drop each other's change;
- * if it keeps losing the race the cache is dropped and reloads on next read.
- */
 export async function refreshRow(dataset: Dataset, snap: DocumentSnapshot): Promise<Row | null> {
   const row = snap.exists ? rowFromSnapshot(dataset, snap) : null;
-  const key = rowKey(row ?? { id: snap.id, studentId: dataset === "courses" ? snap.ref.parent.parent!.id : undefined });
+  const key = rowKey(row ?? { id: snap.id, studentId: dataset === "courses" ? studentIdOf(snap) : undefined });
 
   try {
     let patched = false;
     for (let attempt = 0; attempt < PATCH_ATTEMPTS && !patched; attempt++) {
       const cached = await readCache(dataset);
       if (!cached) {
-        patched = true; // Nothing cached yet; the next read loads fresh data.
+        patched = true;
         break;
       }
       const rows = cached.data.rows.filter((r) => rowKey(r) !== key);
@@ -182,7 +169,6 @@ export async function refreshRow(dataset: Dataset, snap: DocumentSnapshot): Prom
     }
     if (!patched) await dropCache(dataset);
   } catch (error) {
-    // The Firestore write already landed; a stale cache is the only casualty.
     console.error(`[adminData] cache patch failed for ${dataset}:`, error);
   }
 

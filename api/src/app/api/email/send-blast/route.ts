@@ -1,39 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateUser } from "@/lib/auth";
-import { sendBlastBatch, type BlastRecipient } from "@/server/mailApi";
+import { z } from "zod";
+import { blastRecipientSchema } from "@tanwir/shared/types/email";
+import { parseBody } from "@tanwir/shared/http";
+import { sendBlastBatch } from "@/server/mailApi";
 import { wrapBrandedEmail } from "@/server/emailTemplate";
 import { blastBatchCounter } from "@/lib/telemetry";
+import { errorMessage } from "@tanwir/shared/errors";
 
-// Must match emailer's own MAX_BATCH_SIZE (send-blast-email/route.ts) — this
-// endpoint is called once per batch by the Email Console's client-side loop.
 const MAX_BATCH_SIZE = 25;
 
-interface SendBlastRequestBody {
-  subject: string;
-  bodyHtml: string;
-  recipients: BlastRecipient[];
-}
+const sendBlastRequestSchema = z.object({
+  subject: z.string({ error: "subject and bodyHtml are required" }).min(1, "subject and bodyHtml are required"),
+  bodyHtml: z.string({ error: "subject and bodyHtml are required" }).min(1, "subject and bodyHtml are required"),
+  recipients: z
+    .array(blastRecipientSchema, { error: "At least one recipient is required" })
+    .min(1, "At least one recipient is required")
+    .max(MAX_BATCH_SIZE, `At most ${MAX_BATCH_SIZE} recipients per batch`),
+});
 
 export async function POST(request: NextRequest) {
   const session = await authenticateUser(request);
   if (session instanceof NextResponse) return session;
 
-  let body: SendBlastRequestBody;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ success: false, message: "Invalid JSON body" }, { status: 400 });
-  }
-
-  if (!body.subject || !body.bodyHtml) {
-    return NextResponse.json({ success: false, message: "subject and bodyHtml are required" }, { status: 400 });
-  }
-  if (!Array.isArray(body.recipients) || body.recipients.length === 0) {
-    return NextResponse.json({ success: false, message: "At least one recipient is required" }, { status: 400 });
-  }
-  if (body.recipients.length > MAX_BATCH_SIZE) {
-    return NextResponse.json({ success: false, message: `At most ${MAX_BATCH_SIZE} recipients per batch` }, { status: 400 });
-  }
+  const parsed = await parseBody(request, sendBlastRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   try {
     const result = await sendBlastBatch({
@@ -47,7 +39,7 @@ export async function POST(request: NextRequest) {
     console.error("Failed to send email batch:", error);
     blastBatchCounter.add(1, { outcome: "error" });
     return NextResponse.json(
-      { success: false, message: "Failed to send email batch", error: (error as Error).message },
+      { success: false, message: "Failed to send email batch", error: errorMessage(error) },
       { status: 500 }
     );
   }

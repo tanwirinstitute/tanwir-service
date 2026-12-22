@@ -5,9 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { Timestamp } from "firebase/firestore";
 import { getClientAuth } from "@/lib/firebaseClient";
-import { useAdminDataset, writeAdminData } from "@/lib/adminDataClient";
+import { updatePickup, useAdminDataset } from "@/lib/adminDataClient";
 import SignOutButton from "../SignOutButton";
 import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, isAcademicYearAtOrAfter } from "@tanwir/shared/academicTerm";
 import { courseGroupName } from "@tanwir/shared/coursePrograms";
@@ -16,13 +15,10 @@ import { courseSessionEntries, semesterRank, type CourseSessionEntry } from "@/l
 import { enrolleeNames } from "@/lib/enrolleeNames";
 import { buildAttendanceWorkbook, downloadBlob } from "./exportAttendance";
 import type { CourseRecord, StudentRecord } from "@tanwir/shared/types/student";
+import type { FirestoreTimestamp } from "@tanwir/shared/firestore";
 
 type CourseWithId = CourseRecord & { id: string };
 type StudentWithCourses = StudentRecord & { id: string; courses: CourseWithId[] };
-/** One (course, session) pair — see @/lib/courseSessions. The atomic unit
- * for materials pickup, the status filter, and one course-detail row: a
- * Full Year split course (Prophetic Guidance / Taqwa for Teens / Advanced
- * Studies) is really two of these sharing one course doc. */
 type SessionEntry = CourseSessionEntry<CourseWithId>;
 
 type YearFilter = "upcoming" | "all" | string;
@@ -34,8 +30,8 @@ const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "picked-up", label: "Picked up" },
 ];
 
-function formatTimestamp(value: unknown): string | null {
-  if (value instanceof Timestamp) {
+function formatTimestamp(value: FirestoreTimestamp | null | undefined): string | null {
+  if (value) {
     return value.toDate().toLocaleString(undefined, {
       month: "short",
       day: "numeric",
@@ -50,7 +46,6 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-// Shown in the course label (or the Gender column) already.
 const LABELED_VARIANT_OPTIONS = new Set(["Plan", "Section", "Year", "Gender"]);
 
 function courseDetail(course: CourseWithId): string {
@@ -66,10 +61,6 @@ function courseMatchesYear(course: CourseWithId, yearFilter: YearFilter): boolea
   return course.academicYear === yearFilter;
 }
 
-// Pickup is tracked per session (see @/lib/courseSessions), not per course
-// doc, so this filters session entries rather than raw courses — a Full
-// Year course with Fall picked up but Spring not shows up under either
-// filter, just on the session it actually matches.
 function sessionMatchesStatus(entry: SessionEntry, statusFilter: StatusFilter): boolean {
   if (statusFilter === "all") return true;
   if (statusFilter === "needs-pickup") return !entry.pickedUp;
@@ -80,10 +71,6 @@ function courseMatchesGender(course: CourseWithId, genderFilter: string): boolea
   return genderFilter === "all" || course.gender === genderFilter;
 }
 
-// Filters on the fully rolled-up group (same grouping as the Email
-// Console's course picker): every term variant of a course and every
-// year/level of a multi-year program — Prophetic Guidance, Associates
-// Program, Taqwa for Teens, Advanced Studies — collapses into one option.
 function courseMatchesCourseName(course: CourseWithId, courseFilter: string): boolean {
   return courseFilter === "all" || courseGroupName(course.productName) === courseFilter;
 }
@@ -94,8 +81,6 @@ function initials(student: { firstName: string | null; lastName: string | null; 
   const combined = [first, last].filter(Boolean).join("");
   return (combined || student.email[0] || "?").toUpperCase();
 }
-
-/* --- Icons: hand-rolled inline SVGs (no icon-font/emoji, no extra dependency) --- */
 
 type IconProps = { className?: string };
 
@@ -263,11 +248,6 @@ export default function DashboardClient() {
   const [query, setQuery] = useState("");
   const [yearFilter, setYearFilter] = useState<YearFilter>("upcoming");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  // Spring-only registrants: Spring sessions of students with no Fall
-  // session in the selected registration year. Any Full Year purchase
-  // starts in Fall, so those students are excluded too. Combines with the status
-  // filter ("Needs pickup" + "Spring only" = new spring students still
-  // needing materials).
   const [springOnly, setSpringOnly] = useState(false);
   const [genderFilter, setGenderFilter] = useState<string>("all");
   const [courseFilter, setCourseFilter] = useState<string>("all");
@@ -276,16 +256,12 @@ export default function DashboardClient() {
   const [exporting, setExporting] = useState(false);
 
   const signOutAndRedirect = useCallback(async () => {
-    // Best-effort clear of the httpOnly cookie, then the client session.
     await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
     await signOut(getClientAuth()).catch(() => {});
     router.replace("/login");
   }, [router]);
 
   useEffect(() => {
-    // The /login page establishes the client Firebase Auth session (and the
-    // httpOnly cookie the server page checks). Here we just wait for that
-    // session to rehydrate; if it's missing, go back to /login.
     return onAuthStateChanged(getClientAuth(), (user) => {
       if (user) {
         setSignedIn(true);
@@ -295,14 +271,10 @@ export default function DashboardClient() {
     });
   }, [router]);
 
-  // Both come from the api service's cache (see @/lib/adminDataClient),
-  // refetched whenever another admin or a sync changes them.
-  const studentData = useAdminDataset<StudentRecord>("students", signedIn);
-  const courseData = useAdminDataset<CourseRecord>("courses", signedIn);
+  const studentData = useAdminDataset("students", signedIn);
+  const courseData = useAdminDataset("courses", signedIn);
   const { upsertRow: upsertCourse } = courseData;
 
-  // A 401/403 means the session expired or the user was removed from
-  // administrators after signing in — force a fresh login.
   const dataError = studentData.error ?? courseData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;
@@ -311,7 +283,7 @@ export default function DashboardClient() {
   }, [sessionLost, signOutAndRedirect]);
 
   const students = useMemo(
-    () => new Map<string, StudentRecord>((studentData.rows ?? []).map(({ id, ...student }) => [id, student as StudentRecord])),
+    () => new Map<string, StudentRecord>((studentData.rows ?? []).map(({ id, ...student }) => [id, student])),
     [studentData.rows]
   );
 
@@ -320,8 +292,6 @@ export default function DashboardClient() {
     for (const { studentId, ...data } of courseData.rows ?? []) {
       if (!studentId) continue;
       const list = next.get(studentId) ?? [];
-      // Normalized once here so the Gender filter, column, and export all
-      // see Brother/Sister rather than every checkout-form spelling.
       list.push({ ...data, gender: courseGender(data) });
       next.set(studentId, list);
     }
@@ -359,11 +329,6 @@ export default function DashboardClient() {
 
     return all
       .map((student) => {
-        // Year/gender/course filters are per-course — a course's own
-        // academicYear/gender/group don't vary between its sessions. Status
-        // is per-session, so it's applied after expanding each surviving
-        // course into its session entries (one for most courses, two for a
-        // Full Year split course).
         const yearSessions = student.courses
           .filter((c) => courseMatchesYear(c, yearFilter))
           .flatMap((c) => courseSessionEntries(c));
@@ -396,9 +361,6 @@ export default function DashboardClient() {
     return { total: needsPickup + pickedUp, needsPickup, pickedUp };
   }, [rows]);
 
-  // Builds one attendance sheet per (course, session, academic year) from
-  // exactly what's currently on screen — respects the search box and every
-  // filter above, same as the table below it.
   const handleExport = useCallback(async () => {
     setExporting(true);
     try {
@@ -427,18 +389,13 @@ export default function DashboardClient() {
     }
   }, [rows]);
 
-  // Toggles one session's pickup state, writing to materialsPickup.<semester>
-  // on the shared course doc rather than a flat field — a Full Year split
-  // course has two of these on the same doc, toggled independently, so
-  // marking Fall picked up in the fall never touches Spring's state when
-  // spring registration/pickup comes around.
   async function togglePickup(studentId: string, entry: SessionEntry) {
     const key = `${studentId}/${entry.course.id}/${entry.semester}`;
     const nextPickedUp = !entry.pickedUp;
 
     setPending((prev) => new Set(prev).add(key));
     try {
-      const row = await writeAdminData<CourseRecord>("courses/pickup", "POST", {
+      const row = await updatePickup({
         studentId,
         courseId: entry.course.id,
         semester: entry.semester,
@@ -619,9 +576,6 @@ export default function DashboardClient() {
               {rows.map((student) => {
                 const needsPickup = student.matchingSessions.some((entry) => !entry.pickedUp);
                 const isExpanded = expandedId === student.id;
-                // Gender/student-type are per-person, not per-course, but only
-                // captured at checkout — take them from the most relevant
-                // (first) matching session rather than repeating a lookup.
                 const gender = student.matchingSessions.find((entry) => entry.course.gender)?.course.gender;
                 const studentType = student.matchingSessions.find((entry) => entry.course.studentType)?.course.studentType;
 

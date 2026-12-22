@@ -1,15 +1,12 @@
 "use client";
 
+import type { z } from "zod";
 import { getClientAuth } from "@/lib/firebaseClient";
+import { apiFailureMessage, jsonValueSchema } from "@tanwir/shared/firestore";
+import { successSchema } from "@tanwir/shared/http";
 
-/**
- * The browser calls the api service directly (it owns every Firestore and
- * Squarespace call), authenticated with the signed-in admin's Firebase ID
- * token. The api checks the token and administrators on every request.
- */
 const API_URL = (process.env.NEXT_PUBLIC_TANWIR_API_URL || "https://api.tanwir.institute").replace(/\/$/, "");
 
-/** fetch() against the api with the current user's ID token attached. Throws if nobody is signed in. */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const auth = getClientAuth();
   await auth.authStateReady();
@@ -21,4 +18,22 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   if (init.body !== undefined && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
 
   return fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store" });
+}
+
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
+}
+
+export async function apiRequest<S extends z.ZodType>(path: string, schema: S, init: RequestInit = {}): Promise<z.output<S>> {
+  const response = await apiFetch(path, init);
+  const body = jsonValueSchema.nullable().catch(null).parse(await response.json().catch(() => null));
+  if (!response.ok || !successSchema.safeParse(body).success) {
+    throw new ApiRequestError(apiFailureMessage(body, response.status), response.status);
+  }
+  return schema.parse(body);
 }

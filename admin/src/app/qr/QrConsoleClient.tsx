@@ -7,10 +7,10 @@ import SignOutButton from "../SignOutButton";
 import { buildTanwirQrSvg, tanwirQrPng } from "./tanwirQr";
 import QrDesignEditor, { resolveQrLogo } from "./QrDesignEditor";
 import { DEFAULT_QR_DESIGN, type QrDesign } from "@tanwir/shared/qrDesign";
-import type { QrLinkRecord } from "@tanwir/shared/types/qr";
-import { apiFetch } from "@/lib/tanwirApiClient";
-
-/* --- Icons: hand-rolled inline SVGs (no icon-font/emoji, no extra dependency) --- */
+import { qrLinkRecordSchema, type QrLinkRecord } from "@tanwir/shared/types/qr";
+import { z } from "zod";
+import { errorMessage, type Thrown } from "@tanwir/shared/errors";
+import { apiRequest } from "@/lib/tanwirApiClient";
 
 type IconProps = { className?: string };
 
@@ -82,27 +82,14 @@ function IconLoader({ className }: IconProps) {
   );
 }
 
-/* --- Data helpers --- */
+const qrApiResponseSchema = z.object({
+  links: z.array(qrLinkRecordSchema).optional(),
+  link: qrLinkRecordSchema.optional(),
+});
+type QrApiResponse = z.infer<typeof qrApiResponseSchema>;
 
-interface ApiResponse {
-  success: boolean;
-  message?: string;
-  links?: QrLinkRecord[];
-  link?: QrLinkRecord;
-}
-
-async function callApi(path: string, init?: RequestInit): Promise<ApiResponse> {
-  const response = await apiFetch(path, init);
-  let body: ApiResponse;
-  try {
-    body = (await response.json()) as ApiResponse;
-  } catch {
-    throw new Error(`Request failed (${response.status})`);
-  }
-  if (!response.ok || !body.success) {
-    throw new Error(body.message || `Request failed (${response.status})`);
-  }
-  return body;
+function callApi(path: string, init?: RequestInit): Promise<QrApiResponse> {
+  return apiRequest(path, qrApiResponseSchema, init);
 }
 
 function formatDate(iso: string | null): string {
@@ -119,17 +106,12 @@ function triggerDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-/** The public URL a code redirects through. Defaults to wherever the console
- * is being browsed (admin.tanwir.institute in production); override with
- * NEXT_PUBLIC_QR_ORIGIN if the printed codes should use another host. */
 function shortUrl(slug: string): string {
   const origin = process.env.NEXT_PUBLIC_QR_ORIGIN || window.location.origin;
   return `${origin.replace(/\/$/, "")}/qr/${slug}`;
 }
 
 const noopSubscribe = () => () => {};
-
-/* --- QR preview + per-link card --- */
 
 function QrPreview({
   url,
@@ -146,8 +128,6 @@ function QrPreview({
     () => buildTanwirQrSvg(url, { design, logoDataUri: resolveQrLogo(design, tanwirLogo) }),
     [url, design, tanwirLogo]
   );
-  // Safe: markup is generated entirely by our own renderer from geometry —
-  // no user-provided string ever lands in it verbatim.
   return <div className={className} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
@@ -192,7 +172,7 @@ function QrLinkCard({
           format === "svg" ? new Blob([svg], { type: "image/svg+xml" }) : await tanwirQrPng(svg);
         triggerDownload(blob, `tanwir-qr-${link.slug}.${format}`);
       } catch (err) {
-        setError((err as Error).message);
+        setError(errorMessage(err));
       }
     },
     [url, link.design, tanwirLogo, link.slug]
@@ -210,7 +190,7 @@ function QrLinkCard({
       if (body.link) onUpdated(body.link);
       setEditing(false);
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -223,7 +203,7 @@ function QrLinkCard({
       await callApi(`/api/qr-codes/${encodeURIComponent(link.slug)}`, { method: "DELETE" });
       onDeleted(link.slug);
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorMessage(err));
       setBusy(false);
       setConfirmingDelete(false);
     }
@@ -231,7 +211,6 @@ function QrLinkCard({
 
   return (
     <article className={`ec-panel qr-card${editing ? " editing" : ""}`}>
-      {/* While editing, preview the draft design so changes show live. */}
       <QrPreview url={url} design={editing ? design : link.design} tanwirLogo={tanwirLogo} className="qr-card-preview" />
 
       <div className="qr-card-body">
@@ -352,8 +331,6 @@ function QrLinkCard({
   );
 }
 
-/* --- Console --- */
-
 export default function QrConsoleClient() {
   const [links, setLinks] = useState<QrLinkRecord[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -363,8 +340,6 @@ export default function QrConsoleClient() {
   const [targetUrl, setTargetUrl] = useState("");
   const [customSlug, setCustomSlug] = useState("");
   const [design, setDesign] = useState<QrDesign>(DEFAULT_QR_DESIGN);
-  // shortUrl() reads window, so the draft preview only renders client-side
-  // (null during SSR); the origin never changes, hence the no-op subscribe.
   const previewOrigin = useSyncExternalStore(
     noopSubscribe,
     () => shortUrl(""),
@@ -376,12 +351,10 @@ export default function QrConsoleClient() {
   useEffect(() => {
     callApi("/api/qr-codes")
       .then((body) => setLinks(body.links ?? []))
-      .catch((err) => setLoadError((err as Error).message));
+      .catch((err: Thrown) => setLoadError(errorMessage(err)));
   }, []);
 
   useEffect(() => {
-    // Inline the logo as a data URI so downloaded SVG/PNG files are
-    // self-contained instead of referencing /logo.webp.
     let cancelled = false;
     fetch("/logo.webp")
       .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("logo fetch failed"))))
@@ -389,7 +362,8 @@ export default function QrConsoleClient() {
         (blob) =>
           new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
-            reader.onload = () => resolve(reader.result as string);
+            reader.onload = () =>
+              typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("logo read failed"));
             reader.onerror = () => reject(new Error("logo read failed"));
             reader.readAsDataURL(blob);
           })
@@ -397,7 +371,6 @@ export default function QrConsoleClient() {
       .then((uri) => {
         if (!cancelled) setTanwirLogo(uri);
       })
-      // Codes still render (and scan) without the center logo.
       .catch(() => {});
     return () => {
       cancelled = true;
@@ -419,13 +392,13 @@ export default function QrConsoleClient() {
           design,
         }),
       });
-      if (body.link) setLinks((prev) => [body.link!, ...(prev ?? [])]);
+      const created = body.link;
+      if (created) setLinks((prev) => [created, ...(prev ?? [])]);
       setLabel("");
       setTargetUrl("");
       setCustomSlug("");
-      // Design is kept on purpose: a batch of codes usually shares one look.
     } catch (err) {
-      setCreateError((err as Error).message);
+      setCreateError(errorMessage(err));
     } finally {
       setCreating(false);
     }
@@ -449,7 +422,6 @@ export default function QrConsoleClient() {
           <h2 className="qr-panel-title">New QR code</h2>
           {previewOrigin !== null && (
             <QrPreview
-              // Same URL length as a real code, so the preview has the same density.
               url={`${previewOrigin}${customSlug.trim() || "xxxxxxx"}`}
               design={design}
               tanwirLogo={tanwirLogo}

@@ -2,23 +2,7 @@ import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { AggregationTemporality, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { registerOTel, type Configuration } from "@vercel/otel";
 
-/**
- * Shared OpenTelemetry wiring for the admin, api and emailer apps. `@vercel/otel` handles traces
- * (its env-driven "auto" OTLP exporter), and we hand it an explicit metric
- * reader for the Grafana Cloud OTLP gateway — `@vercel/otel` v2 has no
- * "auto" for metrics.
- *
- * Everything targets the Grafana Cloud OTLP gateway, authenticated with HTTP
- * Basic auth built from a numeric instance ID + an access-policy token. We
- * take those as a friendly GRAFANA_OTLP_* trio and synthesize the standard
- * OTEL_EXPORTER_OTLP_* vars from them so nobody has to hand-base64 an auth
- * header. When the trio is absent (local dev, preview builds) this returns a
- * bare config: the Next.js span hooks still register but nothing is
- * exported.
- */
-
 interface GrafanaOtlpTarget {
-  /** e.g. https://otlp-gateway-prod-us-east-0.grafana.net/otlp */
   endpoint: string;
   headers: Record<string, string>;
 }
@@ -43,8 +27,6 @@ function buildOtelConfig(serviceName: string): Configuration {
   const target = resolveTarget();
   if (!target) return { serviceName, attributes };
 
-  // `@vercel/otel`'s "auto" trace exporter reads these. `||=` so an explicit
-  // OTEL_* var set on the deploy still wins.
   process.env.OTEL_EXPORTER_OTLP_ENDPOINT ||= target.endpoint;
   process.env.OTEL_EXPORTER_OTLP_PROTOCOL ||= "http/protobuf";
   process.env.OTEL_EXPORTER_OTLP_HEADERS ||= `Authorization=${target.headers.Authorization}`;
@@ -52,7 +34,6 @@ function buildOtelConfig(serviceName: string): Configuration {
   const metricExporter = new OTLPMetricExporter({
     url: `${target.endpoint}/v1/metrics`,
     headers: target.headers,
-    // Grafana Cloud (Mimir) expects delta temporality for OTLP metrics.
     temporalityPreference: AggregationTemporality.DELTA,
   });
 
@@ -68,11 +49,6 @@ function buildOtelConfig(serviceName: string): Configuration {
   };
 }
 
-/**
- * Boots OpenTelemetry for one app. Call from `register()` in the app's
- * instrumentation.ts, Node runtime only: the OTLP setup uses Node APIs
- * (Buffer, process.env mutation).
- */
 export function registerNodeOtel(serviceName: string): void {
   registerOTel(buildOtelConfig(serviceName));
 }

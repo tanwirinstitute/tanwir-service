@@ -100,16 +100,6 @@ interface RichTextEditorProps {
   onChange: (html: string) => void;
 }
 
-/**
- * Minimal contentEditable-based rich text editor. Uncontrolled by design —
- * the DOM is the source of truth and onChange only mirrors it out to the
- * parent — feeding `value` back into the DOM on every keystroke would jump
- * the caret, a well-known contentEditable + React pitfall. `document.
- * execCommand` is deprecated but still broadly supported across evergreen
- * browsers for exactly these basic formatting commands, and pulling in a
- * full editor library (Tiptap/Quill/etc.) isn't worth it for one internal
- * admin tool, matching the rest of this app's no-component-library style.
- */
 export default function RichTextEditor({ initialHtml, onChange }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
 

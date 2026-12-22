@@ -1,32 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { sendGmailEmail, isValidEmail, GmailError } from "@/lib/gmail";
+import { z } from "zod";
+import { errorMessage } from "@tanwir/shared/errors";
+import { parseBody } from "@tanwir/shared/http";
+import { blastRecipientSchema } from "@tanwir/shared/types/email";
 
-interface CustomEmailRequest {
-  recipients: { email: string; name?: string }[];
-  subject: string;
-  htmlContent: string;
-  senderName?: string;
-  senderEmail?: string;
-}
+const missingFields = "Missing required fields: subject and htmlContent are required";
+
+const customEmailRequestSchema = z.object({
+  recipients: z
+    .array(blastRecipientSchema, { error: "At least one recipient is required" })
+    .min(1, "At least one recipient is required"),
+  subject: z.string({ error: missingFields }).min(1, missingFields),
+  htmlContent: z.string({ error: missingFields }).min(1, missingFields),
+  senderName: z.string().optional(),
+  senderEmail: z.string().optional(),
+});
 
 export async function POST(request: NextRequest) {
   const unauthorized = requireAuth(request);
   if (unauthorized) return unauthorized;
 
-  const { recipients, subject, htmlContent, senderName, senderEmail } =
-    (await request.json()) as CustomEmailRequest;
-
-  if (!recipients || !Array.isArray(recipients) || recipients.length === 0) {
-    return NextResponse.json({ success: false, message: "At least one recipient is required" }, { status: 400 });
-  }
-
-  if (!subject || !htmlContent) {
-    return NextResponse.json(
-      { success: false, message: "Missing required fields: subject and htmlContent are required" },
-      { status: 400 }
-    );
-  }
+  const body = await parseBody(request, customEmailRequestSchema);
+  if (!body.ok) return body.response;
+  const { recipients, subject, htmlContent, senderName, senderEmail } = body.data;
 
   const invalidEmails = recipients.filter((recipient) => !isValidEmail(recipient.email));
   if (invalidEmails.length > 0) {
@@ -60,7 +58,7 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { success: false, message: "Failed to send email", error: (error as Error).message },
+      { success: false, message: "Failed to send email", error: errorMessage(error) },
       { status: 500 }
     );
   }

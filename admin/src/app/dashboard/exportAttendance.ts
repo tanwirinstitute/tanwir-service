@@ -2,13 +2,6 @@ import { courseLabelParts } from "@tanwir/shared/courseDisplay";
 import { semesterRank } from "@/lib/courseSessions";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 
-/**
- * One already-resolved (course, session) pair — the dashboard computes
- * these via courseSessionEntries, so a Full Year split course already
- * arrives here as two separate entries (Fall, Spring), each with its own
- * `semester`. This module just groups and exports; it doesn't re-derive
- * sessions itself.
- */
 export interface AttendanceSessionEntry {
   productName: string;
   variantOptions: Record<string, string>;
@@ -42,8 +35,6 @@ interface CourseGroup {
   rows: RosterRow[];
 }
 
-// Excel worksheet names: <=31 chars, no \ / ? * [ ] :, not blank, unique
-// (case-insensitively) within the workbook.
 const INVALID_SHEET_CHARS = /[\\/?*[\]:]/g;
 const MAX_SHEET_NAME_LENGTH = 31;
 
@@ -72,13 +63,6 @@ function studentName(student: AttendanceStudent): string {
   return [student.firstName, student.lastName].filter(Boolean).join(" ").trim() || student.email;
 }
 
-/**
- * Flattens the given students/sessions into one roster group per (course,
- * session, academic year) — a Full Year split course already arrives as two
- * separate session entries (see AttendanceSessionEntry), so a student who
- * bought the whole year lands on both tabs' rosters without any splitting
- * logic here.
- */
 function groupForAttendance(students: AttendanceStudent[]): CourseGroup[] {
   const groups = new Map<string, CourseGroup>();
 
@@ -92,12 +76,6 @@ function groupForAttendance(students: AttendanceStudent[]): CourseGroup[] {
         group = { courseName, semester: session.semester, academicYear: session.academicYear, rows: [] };
         groups.set(key, group);
       }
-      // A purchase can register more than one person (a parent buying
-      // Taqwa for Teens for several kids in one checkout) — one roster row
-      // per named enrollee, each still carrying the purchaser's own
-      // contact info since that's who checkout actually captured it from.
-      // Falls back to the purchaser's own name when the course carries no
-      // such answer (most courses, and most Taqwa purchases too).
       const names = enrolleeNames(session.formResponses);
       for (const name of names.length > 0 ? names : [studentName(student)]) {
         group.rows.push({
@@ -126,12 +104,6 @@ const ROSTER_COLUMNS = [
   { header: "Student Type", key: "studentType", width: 16 },
 ] as const;
 
-/**
- * Builds one attendance workbook, one tab per (course, session, academic
- * year) present in `students` — pass the dashboard's already-filtered rows
- * to have the export match exactly what's on screen. Returns a Blob ready to
- * hand to a download link; caller owns naming the file.
- */
 export async function buildAttendanceWorkbook(students: AttendanceStudent[]): Promise<Blob> {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
@@ -153,8 +125,6 @@ export async function buildAttendanceWorkbook(students: AttendanceStudent[]): Pr
     for (const row of sortedRows) sheet.addRow(row);
   }
 
-  // No matching students/courses at all — still return a valid, openable
-  // workbook rather than an empty buffer.
   if (groups.length === 0) {
     const sheet = workbook.addWorksheet("Attendance");
     sheet.columns = [...ROSTER_COLUMNS];

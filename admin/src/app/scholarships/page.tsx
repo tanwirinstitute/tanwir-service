@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/session";
 import ScholarshipsClient from "./ScholarshipsClient";
 
-// Reads the session cookie, so it can never be statically cached.
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {

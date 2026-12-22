@@ -1,10 +1,9 @@
-/**
- * Server-side client for the api service, which owns every Firestore and
- * Squarespace call (api/src). Admin's server only uses it for what has to
- * happen before the browser can call the api itself: the login allow-list
- * check and server-rendered pages. Authenticates with SYNC_API_TOKEN, which
- * never leaves this server.
- */
+import { z } from "zod";
+import { apiErrorSchema, jsonValueSchema } from "@tanwir/shared/firestore";
+import { successSchema } from "@tanwir/shared/http";
+
+const authorizedResponseSchema = z.object({ authorized: z.boolean() });
+
 const API_URL = (process.env.TANWIR_API_URL || "https://api.tanwir.institute").replace(/\/$/, "");
 
 export class TanwirApiError extends Error {
@@ -16,23 +15,22 @@ export class TanwirApiError extends Error {
   }
 }
 
-/** Calls the api with the service token; resolves to the JSON body or throws TanwirApiError. */
-export async function callTanwirApi<T>(path: string): Promise<T> {
+export async function callTanwirApi<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S>> {
   const token = process.env.SYNC_API_TOKEN;
   if (!token) throw new Error("SYNC_API_TOKEN is not set");
   const response = await fetch(`${API_URL}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
-  const json = await response.json().catch(() => null);
-  if (!response.ok || !json?.success) {
-    throw new TanwirApiError(json?.message ?? `Tanwir API responded ${response.status}`, response.status);
+  const body = jsonValueSchema.nullable().catch(null).parse(await response.json().catch(() => null));
+  if (!response.ok || !successSchema.safeParse(body).success) {
+    const parsed = apiErrorSchema.safeParse(body);
+    throw new TanwirApiError(parsed.data?.message ?? `Tanwir API responded ${response.status}`, response.status);
   }
-  return json as T;
+  return schema.parse(body);
 }
 
-/** Whether `uid` is in administrators/ (checked by the api). */
 export async function isAuthorizedAdmin(uid: string): Promise<boolean> {
-  const { authorized } = await callTanwirApi<{ authorized: boolean }>(`/api/auth/authorized/${encodeURIComponent(uid)}`);
+  const { authorized } = await callTanwirApi(`/api/auth/authorized/${encodeURIComponent(uid)}`, authorizedResponseSchema);
   return authorized;
 }

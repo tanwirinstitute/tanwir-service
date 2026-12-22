@@ -1,17 +1,14 @@
 :root {
   color-scheme: light dark;
 
-  /* Sampled from tanwir.institute */
   --brand-green: #2a6051;
   --brand-green-light: #397967;
   --brand-green-tint: #eaf2ef;
   --brand-tint-strong: #dfeee8;
   --brand-ink: #121b18;
-  /* Brand green when used as text; fills keep --brand-green */
   --brand-text: #2a6051;
   --on-brand: #fff;
 
-  /* Surfaces and text */
   --page-bg: #f3f4f6;
   --surface: #fff;
   --surface-muted: #fafbfc;
@@ -21,7 +18,6 @@
   --shimmer: rgba(255, 255, 255, 0.55);
   --focus-ring: rgba(42, 96, 81, 0.16);
 
-  /* Neutral scale, used consistently instead of one-off grays */
   --gray-50: #f9fafb;
   --gray-100: #f3f4f6;
   --gray-200: #e5e7eb;
@@ -31,7 +27,6 @@
   --gray-600: #4b5563;
   --gray-700: #374151;
 
-  /* Semantic status tones */
   --warn-bg: #fef3e2;
   --warn-text: #92400e;
   --warn-icon-bg: #fde8c8;
@@ -53,8 +48,6 @@
   --transition-med: 220ms ease;
 }
 
-/* Follows the OS setting; the gray scale is inverted so each step keeps its
-   role (50 = hover fill, 200 = border, 500 = muted text, ...). */
 @media (prefers-color-scheme: dark) {
   :root {
     --brand-green: #33735f;
@@ -120,8 +113,6 @@ button {
   padding: 2rem 1.5rem 4rem;
 }
 
-/* Header */
-
 .dashboard-header {
   display: flex;
   align-items: flex-start;
@@ -169,8 +160,6 @@ button {
   font-size: 0.9rem;
   color: var(--gray-500);
 }
-
-/* Stat cards */
 
 .stat-grid {
   display: grid;
@@ -259,8 +248,6 @@ button {
   text-overflow: ellipsis;
 }
 
-/* Filter bar */
-
 .filter-bar {
   display: flex;
   align-items: end;
@@ -314,8 +301,6 @@ button {
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
-/* Fixed width keeps the dropdown visually aligned with the segmented
-   control, regardless of how long the selected option's label is. */
 .filter-field {
   display: flex;
   flex: 0 0 200px;
@@ -335,8 +320,6 @@ button {
   font-weight: 400;
   color: var(--text);
 }
-
-/* Segmented control (materials status) */
 
 .segmented {
   display: inline-flex;
@@ -378,8 +361,6 @@ button {
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
-/* Table */
-
 .table-wrap {
   background: var(--surface);
   border: 1px solid var(--gray-200);
@@ -388,9 +369,6 @@ button {
   box-shadow: var(--shadow-xs);
 }
 
-/* Horizontal scroll for the table content only, independent of the outer
-   corner-clipping container — keeps action buttons in narrow/medium
-   viewports reachable instead of silently clipped by table-wrap. */
 .table-scroll {
   overflow-x: auto;
 }
@@ -433,9 +411,6 @@ button {
   background: var(--brand-green-tint);
 }
 
-/* Accent border on the leading cell, not the row: a <tr> border isn't
-   reliably drawn under border-collapse across browsers, while a <td>
-   border always is. */
 .student-tr .col-status {
   border-left: 3px solid transparent;
   transition: border-color var(--transition-fast);
@@ -574,8 +549,6 @@ button {
   white-space: nowrap;
 }
 
-/* Empty / error states */
-
 .empty-state {
   padding: 3.5rem 1.5rem;
   text-align: center;
@@ -635,8 +608,6 @@ button {
   color: var(--gray-600);
 }
 
-/* Nested course table */
-
 .course-detail-row td {
   padding: 0;
   background: var(--surface-muted);
@@ -670,10 +641,6 @@ button {
   border-bottom: none;
 }
 
-/* One purchase can register more than one person (e.g. a parent buying
-   Taqwa for Teens for several kids) — the checkout's own "who is this for"
-   answer, shown under the course name since it can name someone other than
-   the purchasing account. */
 .course-enrollees {
   margin-top: 0.15rem;
   font-size: 0.76rem;
@@ -681,10 +648,6 @@ button {
   color: var(--brand-text);
 }
 
-/* Term cell for a session split out of a single "Full Year" purchase (see
-   @/lib/courseSessions) — each session already gets its own row now, so
-   this is just a small marker explaining why there are two rows for what
-   was one checkout, with independently-tracked pickup/attendance. */
 .term-derived-badge {
   display: inline-block;
   margin-left: 0.4rem;
@@ -752,8 +715,6 @@ button {
     transform: rotate(360deg);
   }
 }
-
-/* Loading skeleton */
 
 .skel {
   position: relative;
@@ -846,8 +807,6 @@ button {
   }
 }
 
-/* Mobile */
-
 @media (max-width: 700px) {
   .dashboard-shell {
     padding: 1rem 0.75rem 3rem;
@@ -868,15 +827,12 @@ button {
 
   .search-field,
   .filter-field {
-    /* flex reset avoids inheriting the desktop flex-basis, which becomes
-       a *height* once the bar switches to a column direction above. */
     flex: 0 0 auto;
     width: 100%;
   }
 
   .search-input,
   .filter-field select {
-    /* 16px prevents iOS Safari from auto-zooming on focus. */
     font-size: 16px;
   }
 
@@ -889,9 +845,6 @@ button {
     text-align: center;
   }
 
-  /* Main table becomes a stack of cards: header row hidden, and each row
-     reflows as a small flexbox so status/name/chevron share a line and
-     the remaining fields wrap into a two-column meta grid below. */
   .crm-table thead {
     display: none;
   }
@@ -919,8 +872,6 @@ button {
     border-left-color: var(--brand-green);
   }
 
-  /* The accent already runs the full height of the mobile card via the
-     row itself, so don't also draw it around the small status pill. */
   .student-tr .col-status {
     border-left: none;
   }
@@ -976,7 +927,6 @@ button {
     margin-left: 0.2rem;
   }
 
-  /* Nested course table gets the same card treatment. */
   .course-detail-row td {
     padding: 0.25rem 0;
   }
@@ -1005,7 +955,6 @@ button {
 
   .course-table td {
     padding: 0.15rem 0;
-    /* long product names / variant strings must wrap, not widen the card */
     overflow-wrap: anywhere;
   }
 
@@ -1035,8 +984,6 @@ button {
     white-space: normal;
   }
 }
-
-/* --- Login --- */
 
 .login-shell {
   min-height: 100dvh;
@@ -1124,8 +1071,6 @@ button {
   border-color: var(--gray-400);
 }
 
-/* --- Home hub --- */
-
 .home-shell {
   max-width: 720px;
   margin: 0 auto;
@@ -1194,8 +1139,6 @@ button {
   color: inherit;
 }
 
-/* --- Email Console --- */
-
 .ec-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
@@ -1205,8 +1148,6 @@ button {
 
 @media (max-width: 860px) {
   .ec-layout {
-    /* minmax(0, …) so long recipient rows or option labels can't widen the
-       column past the screen (plain 1fr won't shrink below its content). */
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -1257,7 +1198,6 @@ button {
   padding-left: 0.8rem;
 }
 
-/* iOS Safari zooms the page when focusing a control under 16px. */
 @media (max-width: 860px) {
   .ec-field select,
   .ec-subject-input {
@@ -1343,15 +1283,11 @@ button {
   border-color: var(--brand-green-light);
 }
 
-/* Right column: recipients peek + preview, stacked */
-
 .ec-side {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
 }
-
-/* Recipients peek */
 
 .ec-recipients-count {
   font-size: 0.85rem;
@@ -1401,8 +1337,6 @@ button {
   white-space: nowrap;
 }
 
-/* Preview panel */
-
 .ec-preview-card {
   border: 1px solid var(--gray-200);
   border-radius: var(--radius-md);
@@ -1433,8 +1367,6 @@ button {
 .ec-preview-body :first-child {
   margin-top: 0;
 }
-
-/* Confirm / progress modal */
 
 .ec-modal-backdrop {
   position: fixed;
@@ -1483,8 +1415,6 @@ button {
   transition: width var(--transition-med);
 }
 
-/* Send summary */
-
 .ec-summary h2 {
   margin: 0 0 0.4rem;
   color: var(--brand-ink);
@@ -1511,8 +1441,6 @@ button {
   font-size: 0.82rem;
   color: var(--danger-text);
 }
-
-/* Compose / History view tabs */
 
 .ec-viewtabs {
   display: flex;
@@ -1551,8 +1479,6 @@ button {
   padding: 0.4rem 0.7rem;
   font-size: 0.8rem;
 }
-
-/* Send history */
 
 .ec-history-head {
   display: flex;
@@ -1666,8 +1592,6 @@ button {
   color: var(--danger-text);
 }
 
-/* Rich text editor */
-
 .rte-shell {
   border: 1px solid var(--gray-300);
   border-radius: var(--radius-md);
@@ -1749,8 +1673,6 @@ button {
   border-radius: var(--radius-sm);
 }
 
-/* ============================= QR Codes console ============================= */
-
 .qr-layout {
   display: grid;
   grid-template-columns: 340px 1fr;
@@ -1772,8 +1694,6 @@ button {
   color: var(--brand-ink);
 }
 
-/* Sticky, but scrolls on its own once the design editor makes it taller
-   than the viewport. */
 .qr-create-panel {
   position: sticky;
   top: 1.25rem;
@@ -1793,8 +1713,6 @@ button {
   margin: 0 auto 1.1rem;
 }
 
-/* Checkerboard behind previews, so transparent areas (transparent designs,
-   rounded frame corners) look the way they'll export. */
 .qr-checker,
 .qr-draft-preview,
 .qr-card-preview {
@@ -1838,8 +1756,6 @@ button {
   gap: 0.4rem;
   margin-top: 0.25rem;
 }
-
-/* Link list */
 
 .qr-list {
   display: flex;
@@ -2005,8 +1921,6 @@ button {
 .qr-field-tight {
   margin-bottom: 0.75rem;
 }
-
-/* --- QR design editor --- */
 
 .qr-design {
   margin-bottom: 1rem;
@@ -2278,11 +2192,6 @@ button {
   }
 }
 
-/* --- Scholarships: edit dialog --- */
-
-/* Wider than .ec-modal (a confirm box) because this is a form: a header and
-   a sticky footer around a body that scrolls on its own, so the Save button
-   stays reachable on a short viewport. */
 .sch-dialog {
   display: flex;
   width: 100%;
@@ -2372,8 +2281,6 @@ button {
   margin-bottom: 0.9rem;
 }
 
-/* Long values (email, program, an essay answer) get the full row rather than
-   half of one. */
 .sch-field-wide {
   grid-column: 1 / -1;
 }
@@ -2418,7 +2325,6 @@ button {
   border-top: 1px solid var(--gray-200);
 }
 
-/* Pushed to the left edge of the footer, opposite the buttons. */
 .sch-dirty-note,
 .sch-discard-prompt {
   margin: 0 auto 0 0;
@@ -2457,13 +2363,10 @@ button {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* 16px prevents iOS Safari from auto-zooming on focus. */
   .sch-input {
     font-size: 16px;
   }
 
-  /* Last line of the row card, full width — the row's other cells sit in the
-     flex flow above it. */
   .student-tr .col-edit {
     order: 6;
     flex: 1 1 100%;

@@ -1,21 +1,19 @@
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { FieldValue, type DocumentData } from "firebase-admin/firestore";
+import { z } from "zod";
 import { getDb } from "@/lib/firebase";
-import type { EmailSendRecord, EmailSendSummary, HistoryActor, HistoryRecipient, SendStatus } from "@tanwir/shared/types/email";
+import { timestampSchema, type FirestoreTimestamp } from "@tanwir/shared/firestore";
+import {
+  sendStatusSchema,
+  type EmailSendRecord,
+  type EmailSendSummary,
+  type HistoryActor,
+  type HistoryRecipient,
+  type SendStatus,
+} from "@tanwir/shared/types/email";
 export type { EmailSendRecord, EmailSendSummary, HistoryActor, HistoryRecipient, SendStatus };
 
-/**
- * Persistent log of Email Console blast sends, so an admin can see what went
- * out and re-send to just the recipients a send failed on (Gmail
- * intermittently 403s individual sends under rate/quota pressure). Written
- * and read only from server routes via the Admin SDK — never touched by
- * client code — so it needs no firestore.rules entry beyond the default deny.
- */
 const COLLECTION = "emailSends";
 
-/** Cap stored per-send recipient detail. A blast to "all students" is well
- * under this today; the guard keeps one runaway send from blowing the 1 MiB
- * Firestore document ceiling. Excess recipients are still counted, just not
- * listed individually (so they can't be retried from history). */
 const MAX_STORED_RECIPIENTS = 4000;
 
 export interface RecordSendInput {
@@ -33,25 +31,47 @@ function deriveStatus(sent: number, failed: number): SendStatus {
   return "partial";
 }
 
-function toIso(value: unknown): string | null {
-  return value instanceof Timestamp ? value.toDate().toISOString() : null;
+const storedRecipientSchema = z.object({
+  email: z.string().min(1),
+  name: z.string().nullish(),
+  status: z.string().nullish(),
+  error: z.string().nullish(),
+});
+type StoredRecipient = z.infer<typeof storedRecipientSchema>;
+
+const storedSendSchema = z.object({
+  createdAt: timestampSchema.nullish().catch(null),
+  createdBy: z
+    .object({
+      uid: z.string().catch(""),
+      email: z.string().nullish().catch(null),
+      name: z.string().nullish().catch(null),
+    })
+    .catch({ uid: "", email: null, name: null }),
+  subject: z.string().catch(""),
+  bodyHtml: z.string().catch(""),
+  audienceLabel: z.string().catch(""),
+  totalRecipients: z.number().nullish().catch(null),
+  sent: z.number().nullish().catch(null),
+  failed: z.number().nullish().catch(null),
+  status: sendStatusSchema.nullish().catch(null),
+  retryOf: z.string().nullish().catch(null),
+  recipients: z.array(storedRecipientSchema.nullable().catch(null)).catch([]),
+  recipientsTruncated: z.boolean().catch(false),
+});
+
+function toIso(value: FirestoreTimestamp | null | undefined): string | null {
+  return value ? value.toDate().toISOString() : null;
 }
 
-function normalizeRecipient(raw: unknown): HistoryRecipient | null {
-  if (!raw || typeof raw !== "object") return null;
-  const r = raw as Record<string, unknown>;
-  if (typeof r.email !== "string" || !r.email) return null;
-  const status = r.status === "failed" ? "failed" : "sent";
-  const recipient: HistoryRecipient = {
-    email: r.email,
-    name: typeof r.name === "string" && r.name ? r.name : null,
-    status,
-  };
-  if (status === "failed" && typeof r.error === "string" && r.error) recipient.error = r.error;
+function normalizeRecipient(raw: StoredRecipient | HistoryRecipient | null): HistoryRecipient | null {
+  if (!raw || !raw.email) return null;
+  const status = raw.status === "failed" ? "failed" : "sent";
+  const recipient: HistoryRecipient = { email: raw.email, name: raw.name || null, status };
+  if (status === "failed" && raw.error) recipient.error = raw.error;
   return recipient;
 }
 
-/** Writes one send to the log and returns its generated id. */
 export async function recordEmailSend(input: RecordSendInput): Promise<string> {
   const recipients = input.recipients
     .map(normalizeRecipient)
@@ -82,34 +102,32 @@ export async function recordEmailSend(input: RecordSendInput): Promise<string> {
   return doc.id;
 }
 
-function mapRecord(id: string, data: FirebaseFirestore.DocumentData): EmailSendRecord {
-  const recipients = Array.isArray(data.recipients)
-    ? data.recipients.map(normalizeRecipient).filter((r): r is HistoryRecipient => r !== null)
-    : [];
-  const sent = typeof data.sent === "number" ? data.sent : recipients.filter((r) => r.status === "sent").length;
-  const failed = typeof data.failed === "number" ? data.failed : recipients.filter((r) => r.status === "failed").length;
+function mapRecord(id: string, data: DocumentData | undefined): EmailSendRecord {
+  const stored = storedSendSchema.parse(data ?? {});
+  const recipients = stored.recipients.map(normalizeRecipient).filter((r): r is HistoryRecipient => r !== null);
+  const sent = stored.sent ?? recipients.filter((r) => r.status === "sent").length;
+  const failed = stored.failed ?? recipients.filter((r) => r.status === "failed").length;
   return {
     id,
-    createdAt: toIso(data.createdAt),
+    createdAt: toIso(stored.createdAt),
     createdBy: {
-      uid: typeof data.createdBy?.uid === "string" ? data.createdBy.uid : "",
-      email: typeof data.createdBy?.email === "string" ? data.createdBy.email : null,
-      name: typeof data.createdBy?.name === "string" ? data.createdBy.name : null,
+      uid: stored.createdBy.uid,
+      email: stored.createdBy.email ?? null,
+      name: stored.createdBy.name ?? null,
     },
-    subject: typeof data.subject === "string" ? data.subject : "",
-    bodyHtml: typeof data.bodyHtml === "string" ? data.bodyHtml : "",
-    audienceLabel: typeof data.audienceLabel === "string" ? data.audienceLabel : "",
-    totalRecipients: typeof data.totalRecipients === "number" ? data.totalRecipients : recipients.length,
+    subject: stored.subject,
+    bodyHtml: stored.bodyHtml,
+    audienceLabel: stored.audienceLabel,
+    totalRecipients: stored.totalRecipients ?? recipients.length,
     sent,
     failed,
-    status: (data.status as SendStatus) ?? deriveStatus(sent, failed),
-    retryOf: typeof data.retryOf === "string" ? data.retryOf : null,
+    status: stored.status ?? deriveStatus(sent, failed),
+    retryOf: stored.retryOf ?? null,
     recipients,
-    recipientsTruncated: data.recipientsTruncated === true,
+    recipientsTruncated: stored.recipientsTruncated,
   };
 }
 
-/** Most recent sends, newest first, as lightweight summaries. */
 export async function listEmailSends(limit = 30): Promise<EmailSendSummary[]> {
   const snapshot = await getDb().collection(COLLECTION).orderBy("createdAt", "desc").limit(limit).get();
 
@@ -132,9 +150,8 @@ export async function listEmailSends(limit = 30): Promise<EmailSendSummary[]> {
   });
 }
 
-/** Full record (body + every stored recipient), for driving a retry. */
 export async function getEmailSend(id: string): Promise<EmailSendRecord | null> {
   const doc = await getDb().collection(COLLECTION).doc(id).get();
   if (!doc.exists) return null;
-  return mapRecord(doc.id, doc.data() as FirebaseFirestore.DocumentData);
+  return mapRecord(doc.id, doc.data());
 }

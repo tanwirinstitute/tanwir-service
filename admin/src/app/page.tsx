@@ -4,13 +4,8 @@ import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/session";
 import SignOutButton from "./SignOutButton";
 
-// Reads the session cookie, so it can never be statically cached.
 export const dynamic = "force-dynamic";
 
-/**
- * Admin tools reachable from the home hub. Add entries here as pages are
- * exposed; each still enforces its own session check server-side.
- */
 const TOOLS: { href: string; title: string; description: string }[] = [
   {
     href: "/dashboard",

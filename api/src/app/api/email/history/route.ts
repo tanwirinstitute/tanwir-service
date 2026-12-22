@@ -1,16 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateUser } from "@/lib/auth";
-import { listEmailSends, recordEmailSend, type HistoryRecipient } from "@/server/emailHistory";
+import { z } from "zod";
+import { historyRecipientSchema } from "@tanwir/shared/types/email";
+import { parseBody } from "@tanwir/shared/http";
+import { listEmailSends, recordEmailSend } from "@/server/emailHistory";
+import { errorMessage } from "@tanwir/shared/errors";
 
-// Reads/writes the session-gated send log; never statically cached.
 export const dynamic = "force-dynamic";
 
-interface RecordSendBody {
-  subject?: string;
-  bodyHtml?: string;
-  audienceLabel?: string;
-  recipients?: HistoryRecipient[];
-}
+const requiredText = z
+  .string({ error: "subject, bodyHtml and audienceLabel are required" })
+  .min(1, "subject, bodyHtml and audienceLabel are required");
+
+const recordSendRequestSchema = z.object({
+  subject: requiredText,
+  bodyHtml: requiredText,
+  audienceLabel: requiredText,
+  recipients: z.array(historyRecipientSchema, { error: "recipients is required" }).min(1, "recipients is required"),
+});
 
 export async function GET(request: NextRequest) {
   const session = await authenticateUser(request);
@@ -22,37 +29,19 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("Failed to load email history:", error);
     return NextResponse.json(
-      { success: false, message: "Failed to load email history", error: (error as Error).message },
+      { success: false, message: "Failed to load email history", error: errorMessage(error) },
       { status: 500 }
     );
   }
 }
 
-/**
- * Called by the Email Console once its client-side batch loop finishes, to
- * record what actually went out. The client is trusted here (already behind
- * the admin session gate) and reports its own per-recipient results.
- */
 export async function POST(request: NextRequest) {
   const session = await authenticateUser(request);
   if (session instanceof NextResponse) return session;
 
-  let body: RecordSendBody;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ success: false, message: "Invalid JSON body" }, { status: 400 });
-  }
-
-  if (!body.subject || !body.bodyHtml || !body.audienceLabel) {
-    return NextResponse.json(
-      { success: false, message: "subject, bodyHtml and audienceLabel are required" },
-      { status: 400 }
-    );
-  }
-  if (!Array.isArray(body.recipients) || body.recipients.length === 0) {
-    return NextResponse.json({ success: false, message: "recipients is required" }, { status: 400 });
-  }
+  const parsed = await parseBody(request, recordSendRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   try {
     const sendId = await recordEmailSend({
@@ -66,7 +55,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("Failed to record email send:", error);
     return NextResponse.json(
-      { success: false, message: "Failed to record email send", error: (error as Error).message },
+      { success: false, message: "Failed to record email send", error: errorMessage(error) },
       { status: 500 }
     );
   }

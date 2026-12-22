@@ -1,67 +1,71 @@
-export interface StudentRecord {
-  email: string;
-  firstName: string | null;
-  lastName: string | null;
-  phone: string | null;
-  createdAt: unknown;
-  updatedAt: unknown;
-}
+import { z } from "zod";
+import { timestampSchema } from "../firestore";
 
-export interface CourseDiscountLine {
-  discountId: string;
-  name: string;
-  amount: { currency: string; value: string };
-  promoCode: string;
-  discountType: string;
-}
+export const moneySchema = z.object({ currency: z.string(), value: z.string() });
+export type Money = z.infer<typeof moneySchema>;
 
-export interface CourseRecord {
-  orderId: string;
-  orderNumber: string;
-  lineItemId: string;
-  productId: string;
-  productName: string;
-  lineItemType: string;
-  quantity: number;
-  pricePaid: { currency: string; value: string };
-  purchasedOn: string;
-  semester: "Fall" | "Spring" | "Summer" | "Full Year";
-  academicYear: string;
-  gender: string | null;
-  studentType: string | null;
-  variantOptions: Record<string, string>;
-  formResponses: Record<string, string>;
-  /**
-   * Discounts applied to the *order* this course was purchased on (not
-   * per-line-item — Squarespace discounts the whole order), copied through
-   * verbatim from the order's own discountLines. Absent on orders synced
-   * before this field existed (Sep 2026) and on undiscounted orders; the
-   * scholarships module treats "missing" and "no discount" the same way.
-   * See SquarespaceDiscountLine for the FAID promo code shape.
-   */
-  discountLines?: CourseDiscountLine[];
-  syncedAt: unknown;
-  /**
-   * Materials pickup, per session (keyed by the session's semester — see
-   * @/lib/courseSessions). Most courses only ever have one key, matching
-   * `semester` above. A "Full Year" purchase in a split-session program
-   * (Prophetic Guidance / Taqwa for Teens / Advanced Studies) gets separate
-   * Fall/Spring materials handed out at different points in the year, so it
-   * needs two independent pickup states on the *same* course doc — this is
-   * why pickup isn't a flat boolean.
-   *
-   * Read via @/lib/courseSessions's getSessionPickup, never this field
-   * directly, so the legacy fallback below is honored consistently.
-   */
-  materialsPickup?: Record<string, { pickedUp: boolean; pickedUpAt: unknown }>;
-  /**
-   * @deprecated Predates the per-session materialsPickup map above; no
-   * longer written (every toggle, split-session course or not, writes
-   * materialsPickup.<semester> instead). Left on old course docs so
-   * getSessionPickup can still fall back to it — only for a course's first
-   * session, so an old "picked up" flag can't silently mark a Full Year
-   * course's Spring session done too.
-   */
-  materialsPickedUp?: boolean;
-  materialsPickedUpAt?: unknown;
-}
+export const SEMESTERS = ["Fall", "Spring", "Summer", "Full Year"] as const;
+export const semesterSchema = z.enum(SEMESTERS);
+export type Semester = z.infer<typeof semesterSchema>;
+
+export const studentRecordSchema = z.object({
+  email: z.string(),
+  firstName: z.string().nullable(),
+  lastName: z.string().nullable(),
+  phone: z.string().nullable(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type StudentRecord = z.infer<typeof studentRecordSchema>;
+
+export const courseDiscountLineSchema = z.object({
+  discountId: z.string(),
+  name: z.string(),
+  amount: moneySchema,
+  promoCode: z.string(),
+  discountType: z.string(),
+});
+export type CourseDiscountLine = z.infer<typeof courseDiscountLineSchema>;
+
+export const materialsPickupEntrySchema = z.object({
+  pickedUp: z.boolean(),
+  pickedUpAt: timestampSchema.nullable(),
+});
+export type MaterialsPickupEntry = z.infer<typeof materialsPickupEntrySchema>;
+
+export const courseRecordSchema = z.object({
+  orderId: z.string(),
+  orderNumber: z.string(),
+  lineItemId: z.string(),
+  productId: z.string(),
+  productName: z.string(),
+  lineItemType: z.string(),
+  quantity: z.number(),
+  pricePaid: moneySchema,
+  purchasedOn: z.string(),
+  semester: semesterSchema,
+  academicYear: z.string(),
+  gender: z.string().nullable(),
+  studentType: z.string().nullable(),
+  variantOptions: z.record(z.string(), z.string()),
+  formResponses: z.record(z.string(), z.string()),
+  discountLines: z.array(courseDiscountLineSchema).optional(),
+  syncedAt: timestampSchema,
+  materialsPickup: z.partialRecord(semesterSchema, materialsPickupEntrySchema).optional(),
+  materialsPickedUp: z.boolean().optional(),
+  materialsPickedUpAt: timestampSchema.nullable().optional(),
+});
+export type CourseRecord = z.infer<typeof courseRecordSchema>;
+
+const firestoreIdSchema = z
+  .string()
+  .min(1)
+  .refine((id) => !id.includes("/"), "must not contain /");
+
+export const pickupRequestSchema = z.object({
+  studentId: firestoreIdSchema,
+  courseId: firestoreIdSchema,
+  semester: semesterSchema,
+  pickedUp: z.boolean(),
+});
+export type PickupRequest = z.infer<typeof pickupRequestSchema>;

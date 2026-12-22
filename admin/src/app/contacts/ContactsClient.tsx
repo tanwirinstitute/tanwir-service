@@ -40,8 +40,6 @@ function lastSyncedAt(contact: ContactRecord): string | null {
   return latest.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-/* --- Icons: hand-rolled inline SVGs, matching the dashboard's set --- */
-
 type IconProps = { className?: string };
 
 function IconSearch({ className }: IconProps) {
@@ -169,11 +167,8 @@ export default function ContactsClient() {
     });
   }, [router]);
 
-  // From the api service's cache (see @/lib/adminDataClient), refetched
-  // whenever a sync changes it.
-  const contactsData = useAdminDataset<ContactRecord>("contacts", signedIn);
+  const contactsData = useAdminDataset("contacts", signedIn);
 
-  // 401/403: session expired or removed from administrators — log in again.
   const dataError = contactsData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;

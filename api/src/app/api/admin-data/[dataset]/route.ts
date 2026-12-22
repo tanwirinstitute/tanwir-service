@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticate } from "@/lib/auth";
 import { getDataset, isDataset } from "@/lib/adminData";
+import { errorMessage } from "@tanwir/shared/errors";
 
-/** GET /api/admin-data/{dataset}: the cached rows (see lib/adminData.ts). */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ dataset: string }> }) {
   const caller = await authenticate(request);
   if (caller instanceof NextResponse) return caller;
@@ -15,6 +15,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ success: true, ...(await getDataset(dataset)) });
   } catch (error) {
     console.error(`Failed to load ${dataset}:`, error);
-    return NextResponse.json({ success: false, message: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ success: false, message: errorMessage(error) }, { status: 500 });
   }
 }

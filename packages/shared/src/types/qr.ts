@@ -1,29 +1,37 @@
-import type { QrDesign } from "../qrDesign";
+import { z } from "zod";
+import { qrDesignInputSchema, storedQrDesignSchema } from "../qrDesign";
 
-/**
- * Dynamic QR link records, served by api/src/server/qrLinks.ts.
- */
+export const qrLinkActorSchema = z.object({
+  uid: z.string(),
+  email: z.string().nullable(),
+  name: z.string().nullable(),
+});
+export type QrLinkActor = z.infer<typeof qrLinkActorSchema>;
 
-export interface QrLinkActor {
-  uid: string;
-  email: string | null;
-  name: string | null;
-}
+export const qrLinkRecordSchema = z.object({
+  slug: z.string(),
+  label: z.string(),
+  targetUrl: z.string(),
+  design: storedQrDesignSchema,
+  scanCount: z.number(),
+  lastScannedAt: z.string().nullable(),
+  createdAt: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+  createdBy: qrLinkActorSchema,
+});
+export type QrLinkRecord = z.infer<typeof qrLinkRecordSchema>;
 
-export interface QrLinkRecord {
-  /** Doc id == slug — the immutable path segment encoded in the QR code. */
-  slug: string;
-  /** Admin-facing name ("Fall Open House flyer"), never shown to scanners. */
-  label: string;
-  /** Where a scan currently redirects. The one field meant to change. */
-  targetUrl: string;
-  /** How the code is drawn (frame, pattern, corners, logo). Purely visual:
-   * changing it never changes what the code encodes, but already-printed
-   * copies keep their old look. */
-  design: QrDesign;
-  scanCount: number;
-  lastScannedAt: string | null;
-  createdAt: string | null;
-  updatedAt: string | null;
-  createdBy: QrLinkActor;
-}
+export const createQrLinkRequestSchema = z.object({
+  label: z.string({ error: "label and targetUrl are required" }),
+  targetUrl: z.string({ error: "label and targetUrl are required" }),
+  slug: z.string().optional(),
+  design: qrDesignInputSchema.optional(),
+});
+export type CreateQrLinkRequest = z.input<typeof createQrLinkRequestSchema>;
+
+export const updateQrLinkRequestSchema = z.object({
+  label: z.string().optional(),
+  targetUrl: z.string().optional(),
+  design: qrDesignInputSchema.optional(),
+});
+export type UpdateQrLinkRequest = z.input<typeof updateQrLinkRequestSchema>;

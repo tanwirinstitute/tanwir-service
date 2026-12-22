@@ -1,33 +1,28 @@
-/**
- * Lapsed payment plan report, built by api/src/server/lapsedPlans.ts.
- */
+import { z } from "zod";
 
-export interface LapsedPlan {
-  lineItemId: string;
-  email: string;
-  firstName: string | null;
-  lastName: string | null;
-  phone: string | null;
-  productName: string;
-  /** "Course | Section | Semester | Academic year" — see @/lib/courseDisplay. */
-  courseLabel: string;
-  semester: string;
-  installmentsPaid: number;
-  installmentAmount: number;
-  amountPaid: number;
-  expectedTotal: number;
-  lastPaymentOn: string;
-  /** When the installment after lastPaymentOn was due. */
-  missedPaymentOn: string;
-  /** When Squarespace cancels (or cancelled) the plan: missedPaymentOn + 15 days. */
-  cancelsOn: string;
-  /** at-risk: still inside the 15-day window, reach out. cancelled: past it, remediate manually. */
-  status: "at-risk" | "cancelled";
-}
+export const lapsedPlanSchema = z.object({
+  lineItemId: z.string(),
+  email: z.string(),
+  firstName: z.string().nullable(),
+  lastName: z.string().nullable(),
+  phone: z.string().nullable(),
+  productName: z.string(),
+  courseLabel: z.string(),
+  semester: z.string(),
+  installmentsPaid: z.number(),
+  installmentAmount: z.number(),
+  amountPaid: z.number(),
+  expectedTotal: z.number(),
+  lastPaymentOn: z.string(),
+  missedPaymentOn: z.string(),
+  cancelsOn: z.string(),
+  status: z.enum(["at-risk", "cancelled"]),
+});
+export type LapsedPlan = z.infer<typeof lapsedPlanSchema>;
 
-export interface LapsedPlansReport {
-  academicYear: string;
-  plans: LapsedPlan[];
-  /** Products with installments this year but no entry in coursePricing.ts, so completion can't be judged. */
-  productsMissingListPrice: string[];
-}
+export const lapsedPlansReportSchema = z.object({
+  academicYear: z.string(),
+  plans: z.array(lapsedPlanSchema),
+  productsMissingListPrice: z.array(z.string()),
+});
+export type LapsedPlansReport = z.infer<typeof lapsedPlansReportSchema>;

@@ -1,8 +1,9 @@
-import type {
-  SquarespaceCreateDiscountRequest,
-  SquarespaceDiscount,
-  SquarespaceDiscountResponse,
-  SquarespaceErrorPayload,
+import {
+  squarespaceDiscountResponseSchema,
+  squarespaceErrorPayloadSchema,
+  type SquarespaceCreateDiscountRequest,
+  type SquarespaceDiscount,
+  type SquarespaceErrorPayload,
 } from "@/types/squarespace";
 
 const SQUARESPACE_API_URL = process.env.SQUARESPACE_API_URL || "https://api.squarespace.com";
@@ -27,17 +28,10 @@ export interface CreateDiscountParams {
   validTo?: Date;
   isOncePerCustomer?: boolean;
   maxUsesAllowed?: number;
-  /** Defaults to ALL_PAYMENTS: financial aid should discount every installment, not just the first. */
   paymentPlanOptions?: "NONE" | "ALL_PAYMENTS";
-  /** Defaults to ALL_PAYMENTS: financial aid should cover subscription products too, not just one-time purchases. */
   subscriptionOptions?: "EXCLUDED" | "ALL_PAYMENTS" | "LIMITED_PAYMENTS";
 }
 
-/**
- * Creates a site-wide, percentage-off, promo-code-triggered discount via
- * Squarespace's Commerce Discounts API. Requires SQUARESPACE_API_KEY to
- * carry the "Discounts" write scope.
- */
 export async function createDiscount(params: CreateDiscountParams): Promise<SquarespaceDiscount> {
   const apiKey = process.env.SQUARESPACE_API_KEY;
   if (!apiKey) {
@@ -74,10 +68,10 @@ export async function createDiscount(params: CreateDiscountParams): Promise<Squa
   });
 
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as SquarespaceErrorPayload | null;
+    const parsed = squarespaceErrorPayloadSchema.safeParse(await response.json().catch(() => null));
+    const payload = parsed.success ? parsed.data : null;
     throw new SquarespaceApiError(response.status, payload, payload?.message || `Squarespace API responded ${response.status}`);
   }
 
-  const data = (await response.json()) as SquarespaceDiscountResponse;
-  return data.discount;
+  return squarespaceDiscountResponseSchema.parse(await response.json()).discount;
 }

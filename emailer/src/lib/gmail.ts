@@ -1,4 +1,35 @@
 import { google } from "googleapis";
+import { z } from "zod";
+import { jsonValueSchema, type JsonValue } from "@tanwir/shared/firestore";
+import type { Thrown } from "@tanwir/shared/errors";
+
+const gmailErrorBodySchema = z.object({
+  error: z
+    .object({
+      message: z.string().optional(),
+      errors: z.array(z.object({ reason: z.string().optional(), message: z.string().optional() })).optional(),
+    })
+    .optional(),
+});
+
+const gaxiosErrorSchema = z.object({
+  code: z.union([z.number(), z.string()]).optional().catch(undefined),
+  response: z
+    .object({
+      status: z.number().optional(),
+      data: jsonValueSchema.optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+  message: z.string().optional().catch(undefined),
+});
+
+function gmailErrorFrom(error: Thrown): GmailError {
+  const parsed = gaxiosErrorSchema.safeParse(error);
+  const details = parsed.success ? parsed.data : {};
+  const status = details.response?.status ?? (typeof details.code === "number" ? details.code : 500);
+  return new GmailError(status, details.response?.data ?? details.message ?? String(error));
+}
 
 interface GmailRecipient {
   email: string;
@@ -15,9 +46,9 @@ interface SendGmailEmailParams {
 
 export class GmailError extends Error {
   status: number;
-  body: unknown;
+  body: JsonValue;
 
-  constructor(status: number, body: unknown) {
+  constructor(status: number, body: JsonValue) {
     super(`Gmail API responded ${status}`);
     this.name = "GmailError";
     this.status = status;
@@ -25,24 +56,14 @@ export class GmailError extends Error {
   }
 }
 
-/**
- * Turns a GmailError into a short, actionable string. Gmail's send failures —
- * especially 403s — carry the real cause (rate limit vs. daily quota vs.
- * permission) only in the response body's `error.errors[].reason` /
- * `error.message`; without surfacing it a caller just sees "403" and can't
- * tell a transient throttle (worth retrying) from a hard quota stop.
- */
 export function describeGmailError(error: GmailError): string {
-  const body = error.body as
-    | { error?: { message?: string; errors?: Array<{ reason?: string; message?: string }> } }
-    | string
-    | undefined;
-
+  const body = error.body;
   if (typeof body === "string" && body.trim()) {
     return `Gmail ${error.status}: ${body.trim()}`;
   }
 
-  const inner = typeof body === "object" ? body?.error : undefined;
+  const parsed = gmailErrorBodySchema.safeParse(body);
+  const inner = parsed.success ? parsed.data.error : undefined;
   const reason = inner?.errors?.find((e) => e.reason)?.reason;
   const message = inner?.message || inner?.errors?.find((e) => e.message)?.message;
 
@@ -52,19 +73,9 @@ export function describeGmailError(error: GmailError): string {
   return `Gmail API responded ${error.status}`;
 }
 
-/**
- * The bare Gmail `reason` slug (e.g. `rateLimitExceeded`,
- * `userRateLimitExceeded`, `dailyLimitExceeded`) for use as a low-cardinality
- * metric/span attribute. Falls back to the HTTP status when Gmail didn't
- * name a reason. Never returns free text — keep this label bounded.
- */
 export function gmailErrorReason(error: GmailError): string {
-  const body = error.body as
-    | { error?: { errors?: Array<{ reason?: string }> } }
-    | string
-    | undefined;
-  const reason =
-    typeof body === "object" ? body?.error?.errors?.find((e) => e.reason)?.reason : undefined;
+  const parsed = gmailErrorBodySchema.safeParse(error.body);
+  const reason = parsed.success ? parsed.data.error?.errors?.find((e) => e.reason)?.reason : undefined;
   return reason || `http_${error.status}`;
 }
 
@@ -114,10 +125,7 @@ export async function sendGmailEmail(params: SendGmailEmailParams): Promise<{ id
     });
     return { id: response.data.id };
   } catch (error) {
-    const gaxiosError = error as { code?: number; response?: { status?: number; data?: unknown }; message?: string };
-    const status = gaxiosError.response?.status ?? gaxiosError.code ?? 500;
-    const body = gaxiosError.response?.data ?? gaxiosError.message;
-    throw new GmailError(status, body);
+    throw gmailErrorFrom(error);
   }
 }
 

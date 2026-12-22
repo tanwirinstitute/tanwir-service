@@ -1,13 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 
-/**
- * Each subdomain of tanwir.institute is served by its own independently
- * deployed Next.js app. This gateway is the only thing bound to the wildcard
- * domain; it rewrites each request to the origin for the subdomain it saw,
- * per the multi-zones pattern (docs: app/guides/multi-zones). Requests to
- * the apex domain, or to a subdomain with no configured origin, fall through
- * to this app's own pages.
- */
 const ZONE_ORIGINS: Record<string, string | undefined> = {
   email: process.env.EMAIL_ORIGIN,
   admin: process.env.ADMIN_ORIGIN,

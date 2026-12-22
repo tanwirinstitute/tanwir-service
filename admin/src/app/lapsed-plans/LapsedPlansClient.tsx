@@ -41,8 +41,6 @@ function csvCell(value: string | number | null): string {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-/* --- Icons: hand-rolled inline SVGs, matching the rest of the admin app --- */
-
 type IconProps = { className?: string };
 
 function IconSearch({ className }: IconProps) {

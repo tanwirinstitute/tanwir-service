@@ -1,16 +1,3 @@
-// One-off: copies dashboard admins from authorizedUsers/ (shared with the
-// student app, where users can create their own doc) into administrators/,
-// the dashboard's own allow-list (see api/src/lib/auth.ts). authorizedUsers/
-// is left untouched — the student app still uses it.
-//
-// Dry run (lists every authorizedUsers doc and what would be copied):
-//   node --env-file=admin/.env api/scripts/migrate-administrators.mjs
-// Choose who to copy (pick one; without either, the dry run copies no one):
-//   --role=admin      every doc whose Role field is "admin"
-//   --uids=uid1,uid2  exactly these uids
-// Apply:
-//   add --write
-// Docs already in administrators/ are skipped, so re-running is safe.
 import { createRequire } from "node:module";
 
 const require = createRequire(new URL("../package.json", import.meta.url));
@@ -56,7 +43,6 @@ for (const doc of source.docs) {
   const data = doc.data();
   let email = data.studentInfo?.email ?? data.email ?? "-";
   if (selected(doc)) {
-    // Role-only docs carry no email; the login account's is the useful one.
     email = (await getAuth().getUser(doc.id).catch(() => null))?.email ?? email;
   }
   let action = "skip";

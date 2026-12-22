@@ -6,8 +6,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
 import { faro } from "@grafana/faro-web-sdk";
 import { getClientAuth } from "@/lib/firebaseClient";
+import { z } from "zod";
+import { errorMessage } from "@tanwir/shared/errors";
 
-/** Only allow same-origin relative paths as a post-login destination. */
+const sessionErrorSchema = z.object({ error: z.string().optional() }).catch({});
+const authErrorSchema = z.object({ code: z.string() });
+
 function safeNext(raw: string | null): string {
   if (raw && raw.startsWith("/") && !raw.startsWith("//")) return raw;
   return "/";
@@ -20,10 +24,6 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  // Initialize auth on mount, not on click. On mobile, Firebase loads its
-  // auth iframe during initialization; if that happens inside the click
-  // handler, the network wait lands between the tap and window.open and the
-  // browser blocks the popup (the "works on the second tap" bug).
   useEffect(() => {
     let cancelled = false;
     getClientAuth()
@@ -54,7 +54,7 @@ function LoginForm() {
       });
 
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        const body = sessionErrorSchema.parse(await res.json().catch(() => null));
         await signOut(getClientAuth());
         setError(
           body.error === "not_authorized"
@@ -67,21 +67,19 @@ function LoginForm() {
       try {
         faro?.api?.setUser({ id: cred.user.uid, email: cred.user.email ?? undefined });
       } catch {
-        // faro not initialized (no collector URL) — nothing to tag.
       }
 
       router.replace(next);
     } catch (err) {
-      const code = (err as { code?: string }).code;
+      const code = authErrorSchema.safeParse(err).data?.code;
       if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-        // User dismissed the popup — not an error worth showing.
         return;
       }
       if (code === "auth/popup-blocked") {
         setError("Your browser blocked the sign-in window. Allow popups for this site and try again.");
         return;
       }
-      setError((err as Error).message);
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }

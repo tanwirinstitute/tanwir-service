@@ -1,13 +1,34 @@
 import { getDb } from "@/lib/firebase";
 import { normalizeCourseName, programForCourse } from "@tanwir/shared/coursePrograms";
-import type { StudentRecord } from "@tanwir/shared/types/student";
-import type { EventRegistrationRecord } from "@tanwir/shared/types/event";
+import { z } from "zod";
+import { studentRecordSchema, type StudentRecord } from "@tanwir/shared/types/student";
+import { eventRegistrationRecordSchema } from "@tanwir/shared/types/event";
 import { EVENT_REGISTRATIONS_COLLECTION } from "./eventRegistrations";
 import type { Audience, CourseCatalogEntry, EventCatalogEntry, Recipient, SectionCatalogEntry } from "@tanwir/shared/types/email";
 export type { Audience, CourseCatalogEntry, EventCatalogEntry, Recipient, SectionCatalogEntry };
 
-// Same collection this app's course sync writes to (courseSync.ts).
 const STUDENTS_COLLECTION = process.env.STUDENTS_COLLECTION || "students";
+
+const optionalText = z.string().optional().catch(undefined);
+
+const courseFieldsSchema = z.object({
+  productName: optionalText,
+  academicYear: optionalText,
+  semester: optionalText,
+});
+
+const eventCatalogFieldsSchema = z.object({
+  productId: optionalText,
+  productName: optionalText,
+  registeredOn: optionalText,
+});
+
+function parseOrSkip<S extends z.ZodType>(schema: S, path: string, data: FirebaseFirestore.DocumentData | undefined): z.output<S> | null {
+  const result = schema.safeParse(data);
+  if (result.success) return result.data;
+  console.error(`Skipping ${path}, it doesn't match the expected schema:`, result.error.issues);
+  return null;
+}
 
 function studentName(data: Partial<StudentRecord>): string | null {
   const first = data.firstName?.trim();
@@ -15,27 +36,13 @@ function studentName(data: Partial<StudentRecord>): string | null {
   return [first, last].filter(Boolean).join(" ") || null;
 }
 
-// normalizeCourseName/programForCourse live in @/lib/coursePrograms so the
-// registrations dashboard's client-side Course filter can share the exact
-// same grouping without pulling this firebase-admin-importing module into a
-// client bundle.
-
-/**
- * Distinct (course name, academic year) pairs across every student, plus one
- * additional "whole program" aggregate entry per (program, year) — e.g.
- * "Prophetic Guidance" for 2026-2027 unions Foundations Year 1/2 + The
- * Journey's productNames for that year — so the dropdown offers both a
- * specific year/level and the entire program as a target. A program
- * aggregate's key is namespaced (`program:...`) so it can never collide with
- * a same-named individual course (see programForCourse's self-title case).
- */
 export async function getCourseCatalog(): Promise<CourseCatalogEntry[]> {
   const db = getDb();
   const snapshot = await db.collectionGroup("courses").select("productName", "academicYear").get();
 
   const byKey = new Map<string, { displayName: string; academicYear: string; productNames: Set<string> }>();
   for (const doc of snapshot.docs) {
-    const data = doc.data() as { productName?: string; academicYear?: string };
+    const data = courseFieldsSchema.parse(doc.data());
     const rawName = data.productName?.trim();
     if (!rawName || !data.academicYear) continue;
 
@@ -71,9 +78,6 @@ export async function getCourseCatalog(): Promise<CourseCatalogEntry[]> {
     for (const name of course.productNames) group.productNames.add(name);
   }
 
-  // A program with a single member course that year would just duplicate
-  // that course's entry (same productNames, "All X" vs "X" label) — only
-  // offer the aggregate when it actually unions something.
   const programEntries: CourseCatalogEntry[] = Array.from(programGroups)
     .filter(([, group]) => group.memberCourses > 1)
     .map(([key, { displayName, academicYear, productNames }]) => ({
@@ -83,9 +87,6 @@ export async function getCourseCatalog(): Promise<CourseCatalogEntry[]> {
       productNames: Array.from(productNames),
     }));
 
-  // Newest year first; within a year, program aggregates before individual
-  // courses (see EmailConsoleClient's courseOptionLabel for how these are
-  // told apart in the UI), each group alphabetical.
   return [...programEntries, ...courseEntries].sort((a, b) => {
     if (a.academicYear !== b.academicYear) return b.academicYear.localeCompare(a.academicYear);
     const aIsProgram = a.key.startsWith("program:");
@@ -95,7 +96,6 @@ export async function getCourseCatalog(): Promise<CourseCatalogEntry[]> {
   });
 }
 
-/** Distinct academicYear/semester pairs across every student, for the "any course, just this term" filter. */
 export async function getSectionCatalog(): Promise<SectionCatalogEntry[]> {
   const db = getDb();
   const snapshot = await db.collectionGroup("courses").select("academicYear", "semester").get();
@@ -103,7 +103,7 @@ export async function getSectionCatalog(): Promise<SectionCatalogEntry[]> {
   const seen = new Set<string>();
   const sections: SectionCatalogEntry[] = [];
   for (const doc of snapshot.docs) {
-    const data = doc.data() as { academicYear?: string; semester?: string };
+    const data = courseFieldsSchema.parse(doc.data());
     if (!data.academicYear || !data.semester) continue;
     const key = `${data.academicYear}__${data.semester}`;
     if (seen.has(key)) continue;
@@ -114,14 +114,13 @@ export async function getSectionCatalog(): Promise<SectionCatalogEntry[]> {
   return sections.sort((a, b) => b.academicYear.localeCompare(a.academicYear) || a.semester.localeCompare(b.semester));
 }
 
-/** Every event with at least one registration, newest first. */
 export async function getEventCatalog(): Promise<EventCatalogEntry[]> {
   const db = getDb();
   const snapshot = await db.collection(EVENT_REGISTRATIONS_COLLECTION).select("productId", "productName", "registeredOn").get();
 
   const byProduct = new Map<string, EventCatalogEntry>();
   for (const doc of snapshot.docs) {
-    const data = doc.data() as Partial<EventRegistrationRecord>;
+    const data = eventCatalogFieldsSchema.parse(doc.data());
     if (!data.productId) continue;
     const registeredOn = data.registeredOn ?? "";
     const entry = byProduct.get(data.productId);
@@ -145,54 +144,37 @@ async function studentRefsToRecipients(studentRefs: FirebaseFirestore.DocumentRe
   if (studentRefs.length === 0) return [];
   const db = getDb();
   const snapshots = await db.getAll(...studentRefs);
-  return snapshots
-    .filter((snap) => snap.exists)
-    .map((snap) => {
-      const data = snap.data() as StudentRecord;
-      return { email: data.email || snap.id, name: studentName(data) };
-    });
+  const recipients: Recipient[] = [];
+  for (const snap of snapshots) {
+    if (!snap.exists) continue;
+    const data = parseOrSkip(studentRecordSchema, snap.ref.path, snap.data());
+    if (data) recipients.push({ email: data.email || snap.id, name: studentName(data) });
+  }
+  return recipients;
 }
 
-/**
- * Resolves an audience to a deduplicated recipient list. "all" reads the
- * students collection directly.
- *
- * "course" scans the *entire* courses collection group with no `.where()`
- * at all and filters in memory. This looks wasteful but isn't optional:
- * confirmed live against this project that a `collectionGroup()` query
- * needs an explicit, manually-provisioned index for *every* field used in
- * any `.where()` — even a single equality filter (FAILED_PRECONDITION,
- * first on productName+academicYear together, then again on academicYear
- * alone). getCourseCatalog/getSectionCatalog above only ever worked because
- * they never call `.where()` either (just `.select()`, a field mask, on an
- * unfiltered scan) — this mirrors that same proven-working shape. The
- * courses collection group is small (~580 docs for this institute), so a
- * full scan is cheap; if that stops being true, provision the composite
- * indexes Firestore asks for instead of reintroducing `.where()` blind.
- */
 export async function resolveRecipients(audience: Audience): Promise<Recipient[]> {
   const db = getDb();
 
   if (audience.type === "all") {
     const snapshot = await db.collection(STUDENTS_COLLECTION).get();
-    return snapshot.docs.map((doc) => {
-      const data = doc.data() as StudentRecord;
-      return { email: data.email || doc.id, name: studentName(data) };
-    });
+    const recipients: Recipient[] = [];
+    for (const doc of snapshot.docs) {
+      const data = parseOrSkip(studentRecordSchema, doc.ref.path, doc.data());
+      if (data) recipients.push({ email: data.email || doc.id, name: studentName(data) });
+    }
+    return recipients;
   }
 
   if (audience.type === "event") {
-    // Event registrants never become students (courseSync routes event line
-    // items to eventRegistrations instead), so this reads that collection
-    // directly. One person can register more than once, so dedupe by email.
     const snapshot = await db.collection(EVENT_REGISTRATIONS_COLLECTION).where("productId", "==", audience.productId).get();
     const byEmail = new Map<string, Recipient>();
     for (const doc of snapshot.docs) {
-      const data = doc.data() as EventRegistrationRecord;
-      const email = data.email?.trim();
+      const data = parseOrSkip(eventRegistrationRecordSchema, doc.ref.path, doc.data());
+      const email = data?.email.trim();
       if (!email) continue;
       const key = email.toLowerCase();
-      if (!byEmail.has(key)) byEmail.set(key, { email, name: data.name?.trim() || null });
+      if (!byEmail.has(key)) byEmail.set(key, { email, name: data?.name?.trim() || null });
     }
     return Array.from(byEmail.values());
   }
@@ -200,7 +182,7 @@ export async function resolveRecipients(audience: Audience): Promise<Recipient[]
   const snapshot = await db.collectionGroup("courses").get();
   const studentRefsByPath = new Map<string, FirebaseFirestore.DocumentReference>();
   for (const doc of snapshot.docs) {
-    const data = doc.data() as { productName?: string; academicYear?: string; semester?: string };
+    const data = courseFieldsSchema.parse(doc.data());
     if (audience.academicYear && data.academicYear !== audience.academicYear) continue;
     if (audience.semester && data.semester !== audience.semester) continue;
     if (audience.productNames && audience.productNames.length > 0 && !audience.productNames.includes(data.productName || "")) continue;

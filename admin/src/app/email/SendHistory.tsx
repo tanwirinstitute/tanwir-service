@@ -1,36 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { apiFetch } from "@/lib/tanwirApiClient";
+import { z } from "zod";
+import { emailSendSummarySchema, type EmailSendSummary } from "@tanwir/shared/types/email";
+import { errorMessage } from "@tanwir/shared/errors";
+import { apiRequest } from "@/lib/tanwirApiClient";
 
-interface HistoryRecipient {
-  email: string;
-  name: string | null;
-  status: "sent" | "failed";
-  error?: string;
-}
+type SendSummary = EmailSendSummary;
 
-interface SendSummary {
-  id: string;
-  createdAt: string | null;
-  createdBy: { uid: string; email: string | null; name: string | null };
-  subject: string;
-  audienceLabel: string;
-  totalRecipients: number;
-  sent: number;
-  failed: number;
-  status: "completed" | "partial" | "failed";
-  retryOf: string | null;
-  failedRecipients: HistoryRecipient[];
-  recipientsTruncated: boolean;
-}
+const historyResponseSchema = z.object({ sends: z.array(emailSendSummarySchema) });
 
-interface RetryResult {
-  sendId: string;
-  sent: number;
-  failed: number;
-  attempted: number;
-}
+const retryResultSchema = z.object({
+  sendId: z.string(),
+  sent: z.number(),
+  failed: z.number(),
+  attempted: z.number(),
+});
+type RetryResult = z.infer<typeof retryResultSchema>;
 
 function formatWhen(iso: string | null): string {
   if (!iso) return "—";
@@ -54,32 +40,24 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
   const [retryError, setRetryError] = useState<string | null>(null);
   const [retryResult, setRetryResult] = useState<RetryResult | null>(null);
 
-  // State-free fetch; callers own the loading/error state around it.
   const fetchSends = useCallback(async (): Promise<SendSummary[]> => {
-    const res = await apiFetch("/api/email/history");
-    const data = await res.json();
-    if (!res.ok || !data.success) throw new Error(data.message || `Request failed (${res.status})`);
-    return data.sends as SendSummary[];
+    const data = await apiRequest("/api/email/history", historyResponseSchema);
+    return data.sends;
   }, []);
 
-  // Manual refresh / post-retry refetch — a normal event handler, so
-  // updating loading state up front is fine here.
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       setSends(await fetchSends());
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorMessage(err));
       setSends(null);
     } finally {
       setLoading(false);
     }
   }, [fetchSends]);
 
-  // Initial load and refetch when refreshKey changes. All state updates land
-  // in async callbacks (never synchronously in the effect body) so a refetch
-  // swaps the list in place without a flash of the loading state.
   useEffect(() => {
     let cancelled = false;
     fetchSends()
@@ -104,17 +82,15 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
     setRetrying(true);
     setRetryError(null);
     try {
-      const res = await apiFetch("/api/email/retry", {
+      const data = await apiRequest("/api/email/retry", retryResultSchema, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sendId: retryTarget.id }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.message || `Request failed (${res.status})`);
-      setRetryResult({ sendId: data.sendId, sent: data.sent, failed: data.failed, attempted: data.attempted });
+      setRetryResult(data);
       await load();
     } catch (err) {
-      setRetryError((err as Error).message);
+      setRetryError(errorMessage(err));
     } finally {
       setRetrying(false);
     }

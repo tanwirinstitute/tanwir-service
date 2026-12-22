@@ -17,8 +17,7 @@ import {
   type QrFrameStyle,
   type QrPatternStyle,
 } from "@tanwir/shared/qrDesign";
-
-/* --- Icons: hand-rolled inline SVGs, matching the console's set --- */
+import { errorMessage } from "@tanwir/shared/errors";
 
 type IconProps = { className?: string };
 
@@ -94,8 +93,6 @@ function IconWarning({ className }: IconProps) {
   );
 }
 
-/* --- Option labels --- */
-
 const FRAME_LABELS: Record<QrFrameStyle, string> = {
   none: "None",
   "banner-bottom": "Banner",
@@ -121,15 +118,8 @@ const CORNER_FRAME_LABELS: Record<QrCornerFrameStyle, string> = {
 
 const CORNER_DOT_LABELS: Record<QrCornerDotStyle, string> = CORNER_FRAME_LABELS;
 
-/* --- Logo upload --- */
-
-/** Longest side of a stored custom logo. The badge prints at well under an
- * inch, so 256px is plenty even for a 2048px PNG export. */
 const LOGO_MAX_PIXELS = 256;
 
-/** Downscales an uploaded image to a small self-contained data URI (PNG to
- * keep transparency, WebP if that's still too large). SVG uploads get
- * rasterized here too, so no third-party markup ever reaches the QR SVG. */
 async function fileToLogoDataUri(file: File): Promise<string> {
   if (!file.type.startsWith("image/")) throw new Error("Choose an image file");
   const objectUrl = URL.createObjectURL(file);
@@ -161,19 +151,13 @@ async function fileToLogoDataUri(file: File): Promise<string> {
   }
 }
 
-/** The logo a design actually renders with: the bundled Tanwir artwork, the
- * uploaded one, or none. */
 export function resolveQrLogo(design: QrDesign, tanwirLogoDataUri: string | null): string | null {
   if (design.logoMode === "tanwir") return tanwirLogoDataUri;
   if (design.logoMode === "custom") return design.logoDataUri;
   return null;
 }
 
-/* --- Building blocks --- */
-
 function Swatch({ svg, className }: { svg: string; className?: string }) {
-  // Safe: markup comes from our own renderer, from enum geometry and
-  // validated #rrggbb colors only.
   return <span className={className} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
@@ -215,8 +199,6 @@ function ColorField({
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
-  // Local text so a half-typed hex doesn't get rejected mid-keystroke; the
-  // design only updates once it's a full #rrggbb.
   const [text, setText] = useState(value);
   const [lastValue, setLastValue] = useState(value);
   if (value !== lastValue) {
@@ -298,9 +280,6 @@ function Section({
   );
 }
 
-/* --- Editor --- */
-
-/** Sample content for frame thumbnails: short, so modules stay legible tiny. */
 const THUMBNAIL_CONTENT = "tanwir";
 
 export default function QrDesignEditor({
@@ -320,16 +299,18 @@ export default function QrDesignEditor({
   const set = <K extends keyof QrDesign>(key: K, value: QrDesign[K]) => onChange({ ...design, [key]: value });
   const toggle = (id: SectionId) => setOpenSection((current) => (current === id ? null : id));
 
-  const frameThumbnails = useMemo(
-    () =>
-      Object.fromEntries(
-        FRAME_STYLES.map((style) => [
-          style,
-          buildTanwirQrSvg(THUMBNAIL_CONTENT, { design: { ...design, frameStyle: style, frameText: "Scan me" } }),
-        ])
-      ) as Record<QrFrameStyle, string>,
-    [design]
-  );
+  const frameThumbnails = useMemo(() => {
+    const thumbnail = (frameStyle: QrFrameStyle) =>
+      buildTanwirQrSvg(THUMBNAIL_CONTENT, { design: { ...design, frameStyle, frameText: "Scan me" } });
+    const thumbnails: Record<QrFrameStyle, string> = {
+      none: thumbnail("none"),
+      "banner-bottom": thumbnail("banner-bottom"),
+      "banner-top": thumbnail("banner-top"),
+      pill: thumbnail("pill"),
+      outline: thumbnail("outline"),
+    };
+    return thumbnails;
+  }, [design]);
 
   const warnings = useMemo(() => qrDesignWarnings(design), [design]);
 
@@ -341,7 +322,7 @@ export default function QrDesignEditor({
       const uri = await fileToLogoDataUri(file);
       onChange({ ...design, logoMode: "custom", logoDataUri: uri });
     } catch (err) {
-      setLogoError((err as Error).message);
+      setLogoError(errorMessage(err));
     } finally {
       setReadingLogo(false);
       if (fileInput.current) fileInput.current.value = "";

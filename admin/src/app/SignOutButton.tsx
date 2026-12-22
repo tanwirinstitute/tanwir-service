@@ -12,13 +12,11 @@ export default function SignOutButton({ className = "signout-btn" }: { className
 
   const onClick = useCallback(async () => {
     setBusy(true);
-    // Best-effort clear of the httpOnly cookie, then the client session.
     await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
     await signOut(getClientAuth()).catch(() => {});
     try {
       faro?.api?.resetUser();
     } catch {
-      // faro not initialized (no collector URL) — nothing to clear.
     }
     router.replace("/login");
   }, [router]);

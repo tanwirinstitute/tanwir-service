@@ -3,55 +3,49 @@ import { requireAuth } from "@/lib/auth";
 import { generateDiscountCode } from "@/lib/discountCode";
 import { createDiscount, SquarespaceApiError } from "@/lib/squarespace";
 import { discountCreateCounter } from "@/lib/telemetry";
+import { errorMessage } from "@tanwir/shared/errors";
+import { z } from "zod";
+import { parseBody } from "@tanwir/shared/http";
 
-interface CreateDiscountCodeRequest {
-  type?: string;
-  programCode: string;
-  discountPercentage: number;
-  name?: string;
-  validDays?: number;
-  maxUsesAllowed?: number;
-}
-
-// Matches the discounts already issued via emailer's send-financial-aid-email.
 const VALID_DISCOUNTS = [25, 50, 75, 100];
 const CODE_SEGMENT_PATTERN = /^[A-Z0-9]{2,6}$/;
 const DEFAULT_TYPE = "FAID";
-// Matches the "expire in 14 days" copy in emailer's financial aid email.
 const DEFAULT_VALID_DAYS = 14;
 const MAX_PROMO_CODE_ATTEMPTS = 3;
+
+const codeSegment = (fallback: string, message: string) =>
+  z
+    .string()
+    .nullish()
+    .transform((value) => (value || fallback).toUpperCase())
+    .pipe(z.string().regex(CODE_SEGMENT_PATTERN, message));
+
+const discountPercentageMessage = `discountPercentage must be one of ${VALID_DISCOUNTS.join(", ")}`;
+const validDaysMessage = "validDays must be a positive integer";
+
+const createDiscountCodeRequestSchema = z.object({
+  type: codeSegment(DEFAULT_TYPE, "type must be 2-6 uppercase letters/digits"),
+  programCode: codeSegment("", "programCode must be 2-6 uppercase letters/digits"),
+  discountPercentage: z
+    .number({ error: discountPercentageMessage })
+    .refine((value) => VALID_DISCOUNTS.includes(value), discountPercentageMessage),
+  name: z.string().optional(),
+  validDays: z
+    .number({ error: validDaysMessage })
+    .int(validDaysMessage)
+    .positive(validDaysMessage)
+    .default(DEFAULT_VALID_DAYS),
+  maxUsesAllowed: z.number().optional(),
+});
 
 export async function POST(request: NextRequest) {
   const unauthorized = requireAuth(request);
   if (unauthorized) return unauthorized;
 
-  let body: CreateDiscountCodeRequest;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ success: false, message: "Invalid JSON body" }, { status: 400 });
-  }
-
-  const type = (body.type || DEFAULT_TYPE).toUpperCase();
-  const programCode = (body.programCode || "").toUpperCase();
-  const discountPercentage = body.discountPercentage;
-  const validDays = body.validDays ?? DEFAULT_VALID_DAYS;
-
-  if (!CODE_SEGMENT_PATTERN.test(type)) {
-    return NextResponse.json({ success: false, message: "type must be 2-6 uppercase letters/digits" }, { status: 400 });
-  }
-  if (!CODE_SEGMENT_PATTERN.test(programCode)) {
-    return NextResponse.json({ success: false, message: "programCode must be 2-6 uppercase letters/digits" }, { status: 400 });
-  }
-  if (typeof discountPercentage !== "number" || !VALID_DISCOUNTS.includes(discountPercentage)) {
-    return NextResponse.json(
-      { success: false, message: `discountPercentage must be one of ${VALID_DISCOUNTS.join(", ")}` },
-      { status: 400 }
-    );
-  }
-  if (!Number.isInteger(validDays) || validDays <= 0) {
-    return NextResponse.json({ success: false, message: "validDays must be a positive integer" }, { status: 400 });
-  }
+  const parsed = await parseBody(request, createDiscountCodeRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
+  const { type, programCode, discountPercentage, validDays } = body;
 
   const validFrom = new Date();
   const validTo = new Date(validFrom.getTime() + validDays * 24 * 60 * 60 * 1000);
@@ -74,9 +68,6 @@ export async function POST(request: NextRequest) {
       discountCreateCounter.add(1, { outcome: "created" });
       return NextResponse.json({ success: true, code, discount });
     } catch (error) {
-      // Random 4-char suffix collided with an existing code for the same
-      // type/program/percentage/year combo — vanishingly unlikely, but
-      // retry with a fresh suffix rather than fail outright.
       const isCodeConflict = error instanceof SquarespaceApiError && error.payload?.subtype === "PROMO_CODE_CONFLICT";
       if (isCodeConflict && attempt < MAX_PROMO_CODE_ATTEMPTS) {
         continue;
@@ -92,12 +83,11 @@ export async function POST(request: NextRequest) {
       }
       discountCreateCounter.add(1, { outcome: "error" });
       return NextResponse.json(
-        { success: false, message: "Failed to create discount", error: (error as Error).message },
+        { success: false, message: "Failed to create discount", error: errorMessage(error) },
         { status: 500 }
       );
     }
   }
 
-  // Unreachable: the loop above always returns or throws.
   return NextResponse.json({ success: false, message: "Failed to create discount" }, { status: 500 });
 }

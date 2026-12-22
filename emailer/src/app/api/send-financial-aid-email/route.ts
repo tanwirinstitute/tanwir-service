@@ -1,15 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { sendGmailEmail, GmailError } from "@/lib/gmail";
+import { z } from "zod";
+import { errorMessage } from "@tanwir/shared/errors";
+import { parseBody } from "@tanwir/shared/http";
 
-interface FinancialAidEmailRequest {
-  recipientEmail: string;
-  studentName: string;
-  discountPercentage: number | string;
-  discountCode: string;
-  programName: string;
-  additionalDetails?: string;
-}
+const missingFields = "Missing required fields";
+const requiredText = z.string({ error: missingFields }).min(1, missingFields);
+
+const financialAidEmailRequestSchema = z.object({
+  recipientEmail: requiredText,
+  studentName: requiredText,
+  discountPercentage: z.union([z.number(), z.string()], { error: missingFields }),
+  discountCode: requiredText,
+  programName: requiredText,
+  additionalDetails: z.string().optional(),
+});
 
 const VALID_DISCOUNTS = [25, 50, 75, 100];
 
@@ -57,12 +63,9 @@ export async function POST(request: NextRequest) {
   const unauthorized = requireAuth(request);
   if (unauthorized) return unauthorized;
 
-  const { recipientEmail, studentName, discountPercentage, discountCode, programName, additionalDetails } =
-    (await request.json()) as FinancialAidEmailRequest;
-
-  if (!recipientEmail || !studentName || discountPercentage === undefined || !discountCode || !programName) {
-    return NextResponse.json({ success: false, message: "Missing required fields" }, { status: 400 });
-  }
+  const body = await parseBody(request, financialAidEmailRequestSchema);
+  if (!body.ok) return body.response;
+  const { recipientEmail, studentName, discountPercentage, discountCode, programName, additionalDetails } = body.data;
 
   const discountValue = typeof discountPercentage === "string" ? parseInt(discountPercentage, 10) : discountPercentage;
 
@@ -94,7 +97,7 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { success: false, message: "Failed to send email", error: (error as Error).message },
+      { success: false, message: "Failed to send email", error: errorMessage(error) },
       { status: 500 }
     );
   }

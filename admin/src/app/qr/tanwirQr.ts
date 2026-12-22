@@ -9,34 +9,13 @@ import {
   type QrPatternStyle,
 } from "@tanwir/shared/qrDesign";
 
-/**
- * Renders a branded Tanwir QR as a standalone SVG string, styled by a
- * QrDesign (frame, module pattern, corner style, colors, center logo). One
- * string is the single source of truth — the console previews it inline and
- * the SVG/PNG downloads serialize the exact same markup.
- *
- * Scannability notes, since every style deviates from square black modules:
- * - Error correction is forced to H (30% recoverable), and the logo badge
- *   knocks out a centered square of ~30% of the symbol's width (~9% of its
- *   modules) — well inside H's budget even on a smudged print.
- * - Every pattern keeps the module *center* dark, which is where scanners
- *   sample. Round dots are 80% of the module pitch, comfortably above the
- *   ~50% where dot styles start costing reliability.
- * - Finder eyes keep the 1:1:3:1:1 ring/gap/pupil proportions through their
- *   center lines in every corner style, which is what detectors key on.
- * - The quiet zone is the full 4 modules the spec asks for, and frames are
- *   drawn outside it.
- */
-
 const QUIET_ZONE = 4;
-/** Half-width of the logo knockout, as a fraction of the symbol width. */
 const LOGO_WINDOW_RATIO = 0.15;
 const DOT_RADIUS = 0.4;
 const FONT_FAMILY = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 
 type Radii = [tl: number, tr: number, br: number, bl: number];
 
-/** Rect path with an independent radius per corner, clockwise from top-left. */
 function roundedRectPath(x: number, y: number, w: number, h: number, [tl, tr, br, bl]: Radii): string {
   const arc = (r: number, ex: number, ey: number) => (r > 0 ? `A${r} ${r} 0 0 1 ${ex} ${ey}` : "");
   return (
@@ -51,7 +30,6 @@ function circlePath(cx: number, cy: number, r: number): string {
   return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0Z`;
 }
 
-/** Which orthogonal neighbors of a module are dark (for the fluid style). */
 interface Neighbors {
   top: boolean;
   right: boolean;
@@ -68,8 +46,6 @@ function modulePath(style: QrPatternStyle, x: number, y: number, n: Neighbors): 
     case "diamonds":
       return `M${x + 0.5} ${y}L${x + 1} ${y + 0.5}L${x + 0.5} ${y + 1}L${x} ${y + 0.5}Z`;
     case "fluid": {
-      // Round a corner only where both modules touching it are light, so
-      // runs of modules melt into continuous rounded blobs.
       const r = 0.5;
       return roundedRectPath(x, y, 1, 1, [
         !n.top && !n.left ? r : 0,
@@ -84,8 +60,6 @@ function modulePath(style: QrPatternStyle, x: number, y: number, n: Neighbors): 
   }
 }
 
-/** Leaf corners round two opposite corners; mirrored per eye so the shapes
- * read symmetric around the code's vertical axis. */
 function leafRadii(r: number, mirrored: boolean): Radii {
   return mirrored ? [0, r, 0, r] : [r, 0, r, 0];
 }
@@ -118,7 +92,6 @@ function eyeDotRadii(style: QrCornerDotStyle, mirrored: boolean): Radii {
   }
 }
 
-/** One finder eye at (x, y): the 7x7 ring (as an even-odd cutout) + 3x3 pupil. */
 function eyeSvg(x: number, y: number, design: QrDesign, mirrored: boolean): string {
   const { outer, inner } = eyeFrameRadii(design.cornerFrameStyle, mirrored);
   return (
@@ -131,16 +104,12 @@ function escapeXml(text: string): string {
   return text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-/** Single-line centered label, shrunk to fit `maxWidth` when it's long. */
 function textSvg(text: string, cx: number, cy: number, maxSize: number, maxWidth: number, color: string): string {
   if (!text) return "";
-  // Bold sans glyphs average ~0.62em; close enough to keep text in bounds
-  // without measuring (which a standalone SVG can't do).
   const size = Math.min(maxSize, maxWidth / (text.length * 0.62));
   return `<text x="${cx}" y="${cy}" fill="${color}" font-family="${FONT_FAMILY}" font-size="${size.toFixed(2)}" font-weight="700" text-anchor="middle" dominant-baseline="central">${escapeXml(text)}</text>`;
 }
 
-/** The QR symbol itself (quiet zone included) at the origin, `total` wide. */
 function symbolSvg(content: string, design: QrDesign, logoDataUri: string | null): { markup: string; total: number } {
   const qr = QRCode.create(content, { errorCorrectionLevel: "H" });
   const { size, data } = qr.modules;
@@ -151,7 +120,6 @@ function symbolSvg(content: string, design: QrDesign, logoDataUri: string | null
     { row: size - 7, col: 0, mirrored: true },
   ];
 
-  // Centered square knockout for the logo badge, aligned to module edges.
   const half = Math.round(size * LOGO_WINDOW_RATIO);
   const windowStart = size / 2 - half;
   const windowEnd = size / 2 + half;
@@ -189,12 +157,9 @@ function symbolSvg(content: string, design: QrDesign, logoDataUri: string | null
   const badgeSize = windowEnd - windowStart - badgePad * 2;
   let logo = "";
   if (hasLogo) {
-    // Transparent designs drop the badge too; the knockout alone keeps the
-    // logo clear of modules.
     const badge = design.transparentBackground
       ? ""
       : `<rect x="${windowStart + badgePad}" y="${windowStart + badgePad}" width="${badgeSize}" height="${badgeSize}" rx="${badgeSize * 0.22}" fill="${design.background}"/>`;
-    // Fit the artwork (any aspect ratio) inside the badge with breathing room.
     const logoSize = badgeSize * 0.82;
     logo =
       badge +
@@ -212,19 +177,15 @@ function symbolSvg(content: string, design: QrDesign, logoDataUri: string | null
 
 export interface TanwirQrOptions {
   design?: QrDesign;
-  /** Data URI of the center logo; omit/null to render dots edge to edge. */
   logoDataUri?: string | null;
 }
 
 export function buildTanwirQrSvg(content: string, options: TanwirQrOptions = {}): string {
-  // Re-normalize: the design may have come from anywhere, and every field
-  // is about to be interpolated into markup.
   const design = normalizeQrDesign(options.design ?? DEFAULT_QR_DESIGN);
   const logoDataUri = isImageDataUri(options.logoDataUri) ? options.logoDataUri : null;
   const { markup: symbol, total: q } = symbolSvg(content, design, logoDataUri);
   const symbolRadius = q * 0.04;
   const transparent = design.transparentBackground;
-  /** Background tile behind the symbol, or nothing when transparent. */
   const backgroundRect = (x: number, y: number, rx: number) =>
     transparent ? "" : `<rect x="${x}" y="${y}" width="${q}" height="${q}" rx="${rx}" fill="${design.background}"/>`;
 
@@ -235,8 +196,6 @@ export function buildTanwirQrSvg(content: string, options: TanwirQrOptions = {})
   switch (design.frameStyle) {
     case "banner-bottom":
     case "banner-top": {
-      // Solid frame-color card; the symbol sits on its own background tile
-      // inset by `pad`, with a label band below (or above) it.
       const pad = q * 0.045;
       const band = q * 0.2;
       const top = design.frameStyle === "banner-top";
@@ -246,8 +205,6 @@ export function buildTanwirQrSvg(content: string, options: TanwirQrOptions = {})
       const textY = top ? band / 2 + pad / 4 : pad + q + (band - pad / 2) / 2;
       const cardRadius = q * 0.07;
       const card = roundedRectPath(0, 0, width, height, [cardRadius, cardRadius, cardRadius, cardRadius]);
-      // Transparent: punch the symbol's tile out of the card rather than
-      // letting the frame color show through behind the modules.
       const hole = transparent
         ? roundedRectPath(pad, symbolY, q, q, [symbolRadius, symbolRadius, symbolRadius, symbolRadius])
         : "";
@@ -259,7 +216,6 @@ export function buildTanwirQrSvg(content: string, options: TanwirQrOptions = {})
       break;
     }
     case "pill": {
-      // Symbol on its own, with a pill-shaped call to action under it.
       const gap = q * 0.03;
       const pillHeight = q * 0.15;
       const pillWidth = q * 0.84;
@@ -272,7 +228,6 @@ export function buildTanwirQrSvg(content: string, options: TanwirQrOptions = {})
       break;
     }
     case "outline": {
-      // Thin frame-color border around symbol + label, all on the background.
       const stroke = q * 0.025;
       const pad = q * 0.03;
       const band = q * 0.17;
@@ -296,9 +251,6 @@ export function buildTanwirQrSvg(content: string, options: TanwirQrOptions = {})
   );
 }
 
-/* --- Option swatches for the design editor --- */
-
-/** A 4x4 sample of modules — enough to show both lone and connected modules. */
 const SWATCH_BITMAP = [
   [1, 1, 0, 1],
   [0, 1, 0, 1],
@@ -328,10 +280,6 @@ export function cornerSwatchSvg(frameStyle: QrCornerFrameStyle, dotStyle: QrCorn
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 9 9"><g fill="${color}">${eyeSvg(0, 0, design, false)}</g></svg>`;
 }
 
-/* --- Raster export --- */
-
-/** Rasterizes the SVG to a PNG blob (for print/social use), `pixels` on its
- * longer side; framed designs aren't square, so the aspect follows viewBox. */
 export function tanwirQrPng(svg: string, pixels = 2048): Promise<Blob> {
   const viewBox = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
   const vw = viewBox ? Number(viewBox[1]) : 1;
@@ -355,7 +303,6 @@ export function tanwirQrPng(svg: string, pixels = 2048): Promise<Blob> {
       canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG encoding failed"))), "image/png");
     };
     image.onerror = () => reject(new Error("Could not rasterize QR SVG"));
-    // Percent-encode rather than btoa: frame text may be non-Latin (Arabic).
     image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   });
 }

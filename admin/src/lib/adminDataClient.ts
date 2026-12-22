@@ -11,39 +11,37 @@ import {
   type ReactNode,
 } from "react";
 import { onAuthStateChanged } from "firebase/auth";
-import { doc, onSnapshot, Timestamp, type DocumentSnapshot } from "firebase/firestore";
+import { doc, onSnapshot, Timestamp } from "firebase/firestore";
+import { z } from "zod";
 import { getClientAuth, getClientDb } from "@/lib/firebaseClient";
 import { apiFetch } from "@/lib/tanwirApiClient";
+import {
+  cacheVersionsSchema,
+  isDataset,
+  parseDatasetRows,
+  type CacheVersions,
+  type Dataset,
+  type DatasetRow,
+} from "@tanwir/shared/adminData";
+import {
+  apiFailureMessage,
+  jsonValueSchema,
+  reviveWire,
+  type FirestoreValue,
+  type JsonValue,
+  type WireOp,
+  type WireTimestamp,
+} from "@tanwir/shared/firestore";
+import { errorMessage } from "@tanwir/shared/errors";
+import type { PickupRequest } from "@tanwir/shared/types/student";
+import type { ScholarshipPatch } from "@tanwir/shared/types/scholarship";
 
-/**
- * Browser side of the api service's cached admin data (see
- * api/src/lib/adminData.ts). Instead of live listeners over whole
- * collections, a screen fetches a dataset from the api and
- * listens to one tiny doc, cacheVersions/admin, whose per-dataset counter
- * the api bumps after every write or sync — then refetches. Live updates
- * at one doc read per change instead of a full collection read per tab.
- */
-
-export type Dataset = "students" | "courses" | "scholarships" | "contacts" | "eventRegistrations";
-export type DatasetRow<T> = T & { id: string; studentId?: string };
-
-// --- Wire format (mirrors api/src/lib/wire.ts) ---
-
-/** Turns {__ts: millis} back into Timestamps so `instanceof Timestamp` checks keep working. */
-function revive(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(revive);
-  if (value && typeof value === "object") {
-    const obj = value as Record<string, unknown>;
-    if (typeof obj.__ts === "number") return Timestamp.fromMillis(obj.__ts);
-    return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, revive(v)]));
-  }
-  return value;
-}
+export type { Dataset, DatasetRow };
 
 export const wire = {
-  timestamp: (value: Timestamp) => ({ __ts: value.toMillis() }),
-  serverTimestamp: () => ({ __op: "serverTimestamp" as const }),
-  deleteField: () => ({ __op: "delete" as const }),
+  timestamp: (value: Timestamp): WireTimestamp => ({ __ts: value.toMillis() }),
+  serverTimestamp: (): WireOp => ({ __op: "serverTimestamp" }),
+  deleteField: (): WireOp => ({ __op: "delete" }),
 };
 
 export class AdminDataError extends Error {
@@ -55,59 +53,66 @@ export class AdminDataError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: { method: string; body: unknown }): Promise<T> {
+const rowsResponseSchema = z.object({ rows: z.array(jsonValueSchema) });
+const rowResponseSchema = z.object({ row: jsonValueSchema.nullable() });
+
+function revive(value: JsonValue): FirestoreValue {
+  return reviveWire(value, (millis) => Timestamp.fromMillis(millis));
+}
+
+async function request(path: string, init?: { method: string; body: PickupRequest | ScholarshipPatch }): Promise<JsonValue> {
   let response: Response;
   try {
     response = await apiFetch(path, init ? { method: init.method, body: JSON.stringify(init.body) } : {});
   } catch (cause) {
-    // Not signed in, or the api is unreachable.
-    throw new AdminDataError(cause instanceof Error ? cause.message : String(cause), cause instanceof TypeError ? null : 401);
+    throw new AdminDataError(errorMessage(cause), cause instanceof TypeError ? null : 401);
   }
-  const json = await response.json().catch(() => null);
-  if (!response.ok || !json?.success) {
-    throw new AdminDataError(json?.message ?? `Request failed (${response.status})`, response.status);
+  const body = jsonValueSchema.nullable().catch(null).parse(await response.json().catch(() => null));
+  const succeeded = z.object({ success: z.literal(true) }).safeParse(body).success;
+  if (!response.ok || !succeeded) {
+    throw new AdminDataError(apiFailureMessage(body, response.status), response.status);
   }
-  return revive(json) as T;
+  return body;
 }
 
-/** Sends a write to the api's /api/admin-data routes; resolves to the updated row. */
-export async function writeAdminData<T>(path: string, method: "POST" | "PATCH", body: unknown): Promise<DatasetRow<T> | null> {
-  const result = await request<{ row: DatasetRow<T> | null }>(`/api/admin-data/${path}`, { method, body });
-  return result.row;
+async function writeRow<D extends Dataset>(
+  dataset: D,
+  path: string,
+  method: "POST" | "PATCH",
+  body: PickupRequest | ScholarshipPatch
+): Promise<DatasetRow<D> | null> {
+  const { row } = rowResponseSchema.parse(await request(`/api/admin-data/${path}`, { method, body }));
+  return row === null ? null : (parseDatasetRows(dataset, [revive(row)])[0] ?? null);
+}
+
+export function updatePickup(pickup: PickupRequest): Promise<DatasetRow<"courses"> | null> {
+  return writeRow("courses", "courses/pickup", "POST", pickup);
+}
+
+export function updateScholarship(id: string, patch: ScholarshipPatch): Promise<DatasetRow<"scholarships"> | null> {
+  return writeRow("scholarships", `scholarships/${encodeURIComponent(id)}`, "PATCH", patch);
 }
 
 function rowKey(row: { id: string; studentId?: string }): string {
   return row.studentId ? `${row.studentId}/${row.id}` : row.id;
 }
 
-type Entry = { rows: DatasetRow<unknown>[] | null; error: AdminDataError | null };
-const EMPTY: Entry = { rows: null, error: null };
+type Entry<D extends Dataset> = { rows: DatasetRow<D>[] | null; error: AdminDataError | null };
+type Entries = { [D in Dataset]?: Entry<D> };
+const EMPTY: { rows: null; error: null } = { rows: null, error: null };
 
-/**
- * One store for the whole admin session, shared by every screen through
- * AdminDataProvider (mounted in the root layout, which stays mounted across
- * <Link> navigations). So:
- * - a dataset loaded on one screen is shown instantly on the next (courses
- *   is used by both Registrations and Scholarships), then kept live;
- * - there is one cacheVersions listener, not one per screen and dataset;
- * - the first fetch starts right away, not after that listener's first
- *   snapshot arrives.
- * Cleared on sign-out so one admin never sees another's cached data.
- */
 class AdminDataStore {
-  private entries = new Map<Dataset, Entry>();
+  private entries: Entries = {};
   private listeners = new Map<Dataset, Set<() => void>>();
-  /** Datasets some screen has asked for; kept loaded and live from then on. */
   private wanted = new Set<Dataset>();
-  /** Last cacheVersions counter seen per dataset. */
-  private versions = new Map<Dataset, unknown>();
-  private lastSnapshot: DocumentSnapshot | null = null;
+  private versions = new Map<Dataset, number | null>();
+  private lastVersions: CacheVersions | null = null;
   private stopListening: (() => void) | null = null;
   private fetchSeq = 0;
   private latestFetch = new Map<Dataset, number>();
 
-  get(dataset: Dataset): Entry {
-    return this.entries.get(dataset) ?? EMPTY;
+  get<D extends Dataset>(dataset: D): Entry<D> {
+    return this.entries[dataset] ?? EMPTY;
   }
 
   subscribe(dataset: Dataset, listener: () => void): () => void {
@@ -117,37 +122,34 @@ class AdminDataStore {
     return () => set.delete(listener);
   }
 
-  /** Loads `dataset` now unless already wanted, and keeps it live. */
   want(dataset: Dataset): void {
     if (this.wanted.has(dataset)) return;
     this.wanted.add(dataset);
-    // The fetch starts after this snapshot, so it's at least that fresh.
-    if (this.lastSnapshot) this.versions.set(dataset, this.lastSnapshot.get(dataset) ?? null);
+    if (this.lastVersions) this.versions.set(dataset, this.lastVersions[dataset] ?? null);
     void this.load(dataset);
     this.listen();
   }
 
-  upsert(dataset: Dataset, row: DatasetRow<unknown>): void {
+  upsert<D extends Dataset>(dataset: D, row: DatasetRow<D>): void {
     const current = this.get(dataset);
     if (!current.rows) return;
     this.set(dataset, { ...current, rows: [...current.rows.filter((r) => rowKey(r) !== rowKey(row)), row] });
   }
 
-  /** Forgets everything (sign-out or a different user). */
   reset(): void {
     this.stopListening?.();
     this.stopListening = null;
-    this.lastSnapshot = null;
+    this.lastVersions = null;
     this.wanted.clear();
     this.versions.clear();
-    this.latestFetch.clear(); // in-flight responses no longer match and are dropped
-    const datasets = [...this.entries.keys()];
-    this.entries.clear();
+    this.latestFetch.clear();
+    const datasets = Object.keys(this.entries).filter(isDataset);
+    this.entries = {};
     for (const dataset of datasets) this.notify(dataset);
   }
 
-  private set(dataset: Dataset, entry: Entry): void {
-    this.entries.set(dataset, entry);
+  private set<D extends Dataset>(dataset: D, entry: Entry<D>): void {
+    this.entries = { ...this.entries, [dataset]: entry };
     this.notify(dataset);
   }
 
@@ -155,12 +157,13 @@ class AdminDataStore {
     for (const listener of this.listeners.get(dataset) ?? []) listener();
   }
 
-  private async load(dataset: Dataset): Promise<void> {
+  private async load<D extends Dataset>(dataset: D): Promise<void> {
     const fetchId = ++this.fetchSeq;
     this.latestFetch.set(dataset, fetchId);
     try {
-      const data = await request<{ rows: DatasetRow<unknown>[] }>(`/api/admin-data/${dataset}`);
-      if (this.latestFetch.get(dataset) === fetchId) this.set(dataset, { rows: data.rows, error: null });
+      const { rows } = rowsResponseSchema.parse(await request(`/api/admin-data/${dataset}`));
+      const parsed = parseDatasetRows(dataset, rows.map(revive));
+      if (this.latestFetch.get(dataset) === fetchId) this.set(dataset, { rows: parsed, error: null });
     } catch (cause) {
       if (this.latestFetch.get(dataset) !== fetchId) return;
       const error = cause instanceof AdminDataError ? cause : new AdminDataError(String(cause), null);
@@ -168,27 +171,22 @@ class AdminDataStore {
     }
   }
 
-  /** Refetches a wanted dataset whenever its cacheVersions counter moves. */
   private listen(): void {
     if (this.stopListening) return;
     this.stopListening = onSnapshot(
       doc(getClientDb(), "cacheVersions", "admin"),
       (snap) => {
-        this.lastSnapshot = snap;
+        const versions = cacheVersionsSchema.parse(snap.data() ?? {});
+        this.lastVersions = versions;
         for (const dataset of this.wanted) {
-          const version = snap.get(dataset) ?? null;
+          const version = versions[dataset] ?? null;
           const seen = this.versions.has(dataset);
           const previous = this.versions.get(dataset);
           this.versions.set(dataset, version);
-          // First snapshot only records the baseline: the initial fetch is
-          // already running. (A change landing in the ~few hundred ms between
-          // that fetch and this snapshot shows on the next change.)
           if (seen && previous !== version) void this.load(dataset);
         }
       },
       (cause) => {
-        // Can't subscribe (e.g. permission-denied after removal from
-        // administrators) — surface it the same way as a failed fetch.
         this.stopListening = null;
         const error = new AdminDataError(cause.message, cause.code === "permission-denied" ? 403 : null);
         for (const dataset of this.wanted) this.set(dataset, { ...this.get(dataset), error });
@@ -199,7 +197,6 @@ class AdminDataStore {
 
 const AdminDataContext = createContext<AdminDataStore | null>(null);
 
-/** Shares one AdminDataStore across every admin screen; mount once, in the root layout. */
 export function AdminDataProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => new AdminDataStore());
 
@@ -214,13 +211,7 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
   return createElement(AdminDataContext.Provider, { value: store }, children);
 }
 
-/**
- * The cached rows of `dataset` (null until first loaded), kept live as other
- * admins or syncs change it. Starts loading once `enabled`; rows already
- * loaded by an earlier screen are returned straight away. `upsertRow`
- * applies a write's returned row immediately, ahead of the refetch.
- */
-export function useAdminDataset<T>(dataset: Dataset, enabled: boolean) {
+export function useAdminDataset<D extends Dataset>(dataset: D, enabled: boolean) {
   const store = useContext(AdminDataContext);
   if (!store) throw new Error("useAdminDataset needs <AdminDataProvider> (root layout)");
 
@@ -234,7 +225,7 @@ export function useAdminDataset<T>(dataset: Dataset, enabled: boolean) {
     () => EMPTY
   );
 
-  const upsertRow = useCallback((row: DatasetRow<T>) => store.upsert(dataset, row), [store, dataset]);
+  const upsertRow = useCallback((row: DatasetRow<D>) => store.upsert(dataset, row), [store, dataset]);
 
-  return { rows: entry.rows as DatasetRow<T>[] | null, error: entry.error, upsertRow };
+  return { rows: entry.rows, error: entry.error, upsertRow };
 }

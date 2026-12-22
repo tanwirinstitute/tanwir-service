@@ -1,16 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createQrLinkRequestSchema } from "@tanwir/shared/types/qr";
+import { errorMessage } from "@tanwir/shared/errors";
 import { authenticateUser } from "@/lib/auth";
+import { parseBody } from "@tanwir/shared/http";
 import { createQrLink, listQrLinks, QrLinkError } from "@/server/qrLinks";
 
-// Reads/writes the session-gated QR link store; never statically cached.
 export const dynamic = "force-dynamic";
-
-interface CreateBody {
-  label?: string;
-  targetUrl?: string;
-  slug?: string;
-  design?: unknown;
-}
 
 export async function GET(request: NextRequest) {
   const session = await authenticateUser(request);
@@ -22,7 +17,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("Failed to list QR links:", error);
     return NextResponse.json(
-      { success: false, message: "Failed to load QR links", error: (error as Error).message },
+      { success: false, message: "Failed to load QR links", error: errorMessage(error) },
       { status: 500 }
     );
   }
@@ -32,23 +27,15 @@ export async function POST(request: NextRequest) {
   const session = await authenticateUser(request);
   if (session instanceof NextResponse) return session;
 
-  let body: CreateBody;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ success: false, message: "Invalid JSON body" }, { status: 400 });
-  }
-
-  if (typeof body.label !== "string" || typeof body.targetUrl !== "string") {
-    return NextResponse.json({ success: false, message: "label and targetUrl are required" }, { status: 400 });
-  }
+  const body = await parseBody(request, createQrLinkRequestSchema);
+  if (!body.ok) return body.response;
 
   try {
     const link = await createQrLink({
-      label: body.label,
-      targetUrl: body.targetUrl,
-      slug: typeof body.slug === "string" ? body.slug : undefined,
-      design: body.design,
+      label: body.data.label,
+      targetUrl: body.data.targetUrl,
+      slug: body.data.slug,
+      design: body.data.design,
       createdBy: { uid: session.uid, email: session.email, name: session.name },
     });
     return NextResponse.json({ success: true, link });
@@ -58,7 +45,7 @@ export async function POST(request: NextRequest) {
     }
     console.error("Failed to create QR link:", error);
     return NextResponse.json(
-      { success: false, message: "Failed to create QR link", error: (error as Error).message },
+      { success: false, message: "Failed to create QR link", error: errorMessage(error) },
       { status: 500 }
     );
   }

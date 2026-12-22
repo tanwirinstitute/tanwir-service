@@ -1,10 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 
-/**
- * CORS for the admin dashboard, which calls this service straight from the
- * browser (see lib/auth.ts authenticate). Origins come from ADMIN_ORIGINS
- * (comma-separated); defaults cover production and local admin dev.
- */
 const ALLOWED_ORIGINS = new Set(
   (process.env.ADMIN_ORIGINS || "https://admin.tanwir.institute,http://localhost:3003")
     .split(",")

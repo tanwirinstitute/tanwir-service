@@ -1,31 +1,16 @@
-export interface BlastRecipient {
-  email: string;
-  name?: string;
-}
+import {
+  blastBatchResultSchema,
+  type BlastBatchResult,
+  type BlastRecipient,
+} from "@tanwir/shared/types/email";
 
-export interface BlastRecipientResult {
-  email: string;
-  success: boolean;
-  error?: string;
-}
+export type { BlastRecipient };
 
-export interface SendBlastBatchResult {
-  sent: number;
-  failed: number;
-  results: BlastRecipientResult[];
-}
-
-/**
- * Sends one batch (at most 25 — emailer's own cap) of individual,
- * personalized emails via emailer's POST /api/send-blast-email. Each
- * recipient gets their own Gmail send; subject/htmlContent may contain a
- * {{name}} token.
- */
 export async function sendBlastBatch(params: {
   recipients: BlastRecipient[];
   subject: string;
   htmlContent: string;
-}): Promise<SendBlastBatchResult> {
+}): Promise<BlastBatchResult> {
   const baseUrl = process.env.EMAIL_ORIGIN;
   const token = process.env.MAIL_API_TOKEN;
 
@@ -53,6 +38,5 @@ export async function sendBlastBatch(params: {
     throw new Error(`Mail API responded ${response.status}: ${text}`);
   }
 
-  const data = (await response.json()) as SendBlastBatchResult;
-  return data;
+  return blastBatchResultSchema.parse(await response.json());
 }

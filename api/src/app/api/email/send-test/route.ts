@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateUser } from "@/lib/auth";
+import { z } from "zod";
+import { parseBody } from "@tanwir/shared/http";
 import { sendBlastBatch } from "@/server/mailApi";
 import { wrapBrandedEmail } from "@/server/emailTemplate";
+import { errorMessage } from "@tanwir/shared/errors";
 
-interface SendTestRequestBody {
-  subject: string;
-  bodyHtml: string;
-}
+const sendTestRequestSchema = z.object({
+  subject: z.string({ error: "subject and bodyHtml are required" }).min(1, "subject and bodyHtml are required"),
+  bodyHtml: z.string({ error: "subject and bodyHtml are required" }).min(1, "subject and bodyHtml are required"),
+});
 
 export async function POST(request: NextRequest) {
   const session = await authenticateUser(request);
@@ -15,16 +18,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, message: "Signed-in account has no email on record" }, { status: 400 });
   }
 
-  let body: SendTestRequestBody;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ success: false, message: "Invalid JSON body" }, { status: 400 });
-  }
-
-  if (!body.subject || !body.bodyHtml) {
-    return NextResponse.json({ success: false, message: "subject and bodyHtml are required" }, { status: 400 });
-  }
+  const parsed = await parseBody(request, sendTestRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   try {
     const result = await sendBlastBatch({
@@ -36,7 +32,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("Failed to send test email:", error);
     return NextResponse.json(
-      { success: false, message: "Failed to send test email", error: (error as Error).message },
+      { success: false, message: "Failed to send test email", error: errorMessage(error) },
       { status: 500 }
     );
   }

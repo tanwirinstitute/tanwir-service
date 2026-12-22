@@ -6,28 +6,25 @@ import Link from "next/link";
 import SignOutButton from "../SignOutButton";
 import RichTextEditor from "./RichTextEditor";
 import SendHistory from "./SendHistory";
-import type { CourseCatalogEntry, EventCatalogEntry, SectionCatalogEntry } from "@tanwir/shared/types/email";
-import { apiFetch } from "@/lib/tanwirApiClient";
+import { z } from "zod";
+import {
+  blastBatchResultSchema,
+  recipientSchema,
+  type BlastRecipientResult,
+  type CourseCatalogEntry,
+  type EventCatalogEntry,
+  type HistoryRecipient,
+  type Recipient,
+  type SectionCatalogEntry,
+} from "@tanwir/shared/types/email";
+import { errorMessage } from "@tanwir/shared/errors";
+import { apiRequest } from "@/lib/tanwirApiClient";
 
-interface Recipient {
-  email: string;
-  name: string | null;
-}
-
-interface HistoryRecipient {
-  email: string;
-  name: string | null;
-  status: "sent" | "failed";
-  error?: string;
-}
+const recipientsResponseSchema = z.object({ recipients: z.array(recipientSchema) });
+const emptyResponseSchema = z.object({});
 
 type ConsoleView = "compose" | "history";
 
-interface RecipientResult {
-  email: string;
-  success: boolean;
-  error?: string;
-}
 
 type AudienceType = "all" | "course" | "event";
 type SendPhase = "idle" | "confirming" | "sending" | "done";
@@ -37,7 +34,7 @@ interface Progress {
   total: number;
   sent: number;
   failed: number;
-  failures: RecipientResult[];
+  failures: BlastRecipientResult[];
 }
 
 interface Audience {
@@ -59,11 +56,6 @@ function chunk<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
-/**
- * Groups by academic year, newest first — scales to any number of years
- * without needing a fixed "current cycle" cutoff, and lets each option's own
- * label drop the year (redundant once it's the group heading).
- */
 function groupByAcademicYear<T extends { academicYear: string }>(items: T[]): { academicYear: string; items: T[] }[] {
   const byYear = new Map<string, T[]>();
   for (const item of items) {
@@ -76,7 +68,6 @@ function groupByAcademicYear<T extends { academicYear: string }>(items: T[]): { 
   );
 }
 
-/** Program aggregates carry a `program:`-namespaced key (see recipients.ts) — labeled distinctly so it's clear it targets every course in the program, not just one. */
 function courseOptionLabel(course: CourseCatalogEntry): string {
   return course.key.startsWith("program:") ? `All ${course.displayName}` : course.displayName;
 }
@@ -90,7 +81,6 @@ interface Props {
 
 export default function EmailConsoleClient({ adminEmail, courses, sections, events }: Props) {
   const [view, setView] = useState<ConsoleView>("compose");
-  // Bumped after every recorded send so the History view refetches.
   const [historyKey, setHistoryKey] = useState(0);
 
   const [audienceType, setAudienceType] = useState<AudienceType>("all");
@@ -119,12 +109,6 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
   const courseGroups = useMemo(() => groupByAcademicYear(courses), [courses]);
   const sectionGroups = useMemo(() => groupByAcademicYear(sections), [sections]);
 
-  // Course and term are mutually exclusive, not composed: a course selection
-  // already pins a specific (name, year) group on its own (see
-  // recipients.ts), so layering an independently-picked term on top could
-  // silently contradict it (e.g. a course's own 2026-2027 vs a term select
-  // still showing 2025-2026) and resolve to nothing. Picking one clears the
-  // other — see the onChange handlers below.
   const buildAudience = useCallback((): Audience => {
     if (audienceType === "all") return { type: "all" };
     if (audienceType === "event") return { type: "event", productId: eventId };
@@ -150,9 +134,6 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
 
   const canCompose = subject.trim().length > 0 && bodyHtml.trim().length > 0;
 
-  // Live recipients "peek" — refetches (debounced) whenever the audience
-  // selection changes, so you can see exactly who a send would reach before
-  // touching the send button.
   useEffect(() => {
     if (!hasAudienceSelection) {
       setPreviewRecipients(null);
@@ -167,19 +148,15 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
 
     const timeout = setTimeout(async () => {
       try {
-        const res = await apiFetch("/api/email/recipients", {
+        const data = await apiRequest("/api/email/recipients", recipientsResponseSchema, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ audience: buildAudience() }),
         });
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.message || `Request failed (${res.status})`);
-        }
-        if (!cancelled) setPreviewRecipients(data.recipients as Recipient[]);
+        if (!cancelled) setPreviewRecipients(data.recipients);
       } catch (err) {
         if (!cancelled) {
-          setPreviewError((err as Error).message);
+          setPreviewError(errorMessage(err));
           setPreviewRecipients(null);
         }
       } finally {
@@ -197,19 +174,15 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
     setTestStatus("sending");
     setTestError(null);
     try {
-      const res = await apiFetch("/api/email/send-test", {
+      await apiRequest("/api/email/send-test", emptyResponseSchema, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ subject, bodyHtml }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || `Request failed (${res.status})`);
-      }
       setTestStatus("sent");
     } catch (err) {
       setTestStatus("error");
-      setTestError((err as Error).message);
+      setTestError(errorMessage(err));
     }
   }, [subject, bodyHtml]);
 
@@ -222,11 +195,8 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
     setSendPhase("confirming");
   }, [previewRecipients]);
 
-  // Fire-and-forget: persist what actually went out so it shows in History
-  // and its failures can be retried later. A logging failure must never mask
-  // a send that already happened, so this only surfaces a soft warning.
   const recordHistory = useCallback(
-    async (recipients: Recipient[], failures: RecipientResult[], label: string) => {
+    async (recipients: Recipient[], failures: BlastRecipientResult[], label: string) => {
       const errorByEmail = new Map(failures.map((f) => [f.email, f.error]));
       const failedEmails = new Set(failures.map((f) => f.email));
       const payload: HistoryRecipient[] = recipients.map((r) =>
@@ -235,13 +205,11 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
           : { email: r.email, name: r.name, status: "sent" }
       );
       try {
-        const res = await apiFetch("/api/email/history", {
+        await apiRequest("/api/email/history", emptyResponseSchema, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ subject, bodyHtml, audienceLabel: label, recipients: payload }),
         });
-        const data = await res.json();
-        if (!res.ok || !data.success) throw new Error(data.message || `Request failed (${res.status})`);
         setHistoryKey((k) => k + 1);
         return true;
       } catch (err) {
@@ -262,24 +230,17 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
 
     for (const batch of batches) {
       try {
-        const res = await apiFetch("/api/email/send-blast", {
+        const data = await apiRequest("/api/email/send-blast", blastBatchResultSchema, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ subject, bodyHtml, recipients: batch }),
         });
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.message || `Request failed (${res.status})`);
-        }
         runningProgress.sent += data.sent;
         runningProgress.failed += data.failed;
-        runningProgress.failures.push(...(data.results as RecipientResult[]).filter((r) => !r.success));
+        runningProgress.failures.push(...data.results.filter((r) => !r.success));
       } catch (err) {
-        // The whole batch failed before per-recipient results came back
-        // (e.g. the request itself errored) — count every recipient in it
-        // as failed so the total always adds up.
         runningProgress.failed += batch.length;
-        runningProgress.failures.push(...batch.map((r) => ({ email: r.email, success: false, error: (err as Error).message })));
+        runningProgress.failures.push(...batch.map((r) => ({ email: r.email, success: false, error: errorMessage(err) })));
       }
       setProgress({ ...runningProgress });
     }

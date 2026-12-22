@@ -30,8 +30,6 @@ export default function RootLayout({
   return (
     <html lang="en">
       <head>
-        {/* Open the TLS connections the first data fetch and the
-            cacheVersions listener need while the page is still loading. */}
         <link rel="preconnect" href={API_URL} crossOrigin="anonymous" />
         <link rel="preconnect" href="https://firestore.googleapis.com" crossOrigin="anonymous" />
       </head>

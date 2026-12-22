@@ -5,29 +5,18 @@ import { fetchOrders, fetchProductsByIds } from "@/lib/squarespaceOrders";
 import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, deriveTerm } from "@tanwir/shared/academicTerm";
 import type { SquarespaceLineItem, SquarespaceOrder } from "@tanwir/shared/types/squarespaceOrders";
 import type { LapsedPlan, LapsedPlansReport } from "@tanwir/shared/types/lapsedPlans";
+import { studentRecordSchema } from "@tanwir/shared/types/student";
 export type { LapsedPlan, LapsedPlansReport };
 
 const STUDENTS_COLLECTION = process.env.STUDENTS_COLLECTION || "students";
 const COURSE_LINE_ITEM_TYPES = new Set(["SERVICE", "PAYWALL_PRODUCT"]);
 
-/**
- * Squarespace bills each installment on the same day of the month as the
- * first (live order data, Nov 2026: Aug 22, Sep 22, ...). An installment
- * isn't counted as missed until a day after it was due, so one that's still
- * processing isn't flagged.
- */
 const MISSED_AFTER_DAYS = 1;
 
-/**
- * After a missed installment Squarespace keeps retrying the card for 15 days,
- * then cancels the plan. Inside that window the student can still save it by
- * updating their payment method; after it, the plan has to be fixed by hand.
- */
 const CANCEL_AFTER_DAYS = 15;
 
 const DAY_MS = 86_400_000;
 
-/** Rounding slack when comparing what was paid to the discounted list price. */
 const PAID_IN_FULL_TOLERANCE = 1;
 
 interface Enrollment {
@@ -35,7 +24,6 @@ interface Enrollment {
   orders: SquarespaceOrder[];
 }
 
-/** What one order actually charged for this line item, after the order-level discount. */
 function lineItemNet(order: SquarespaceOrder, lineItem: SquarespaceLineItem): number {
   const gross = Number(lineItem.unitPricePaid.value) * lineItem.quantity;
   const subtotal = Number(order.subtotal?.value ?? gross);
@@ -43,12 +31,6 @@ function lineItemNet(order: SquarespaceOrder, lineItem: SquarespaceLineItem): nu
   return subtotal > 0 ? gross * (1 - discount / subtotal) : 0;
 }
 
-/**
- * A payment-plan installment is a new order carrying the *same* lineItemId
- * as the original purchase (see courseSync.ts), so grouping by lineItemId
- * reassembles each enrollment's full payment history. Fully refunded orders
- * are dropped: a refunded enrollment was withdrawn, not left unpaid.
- */
 function groupEnrollments(orders: SquarespaceOrder[]): Enrollment[] {
   const byLineItem = new Map<string, Enrollment>();
   for (const order of orders) {
@@ -66,12 +48,6 @@ function groupEnrollments(orders: SquarespaceOrder[]): Enrollment[] {
   return [...byLineItem.values()];
 }
 
-/**
- * Current Squarespace tags per product, for products whose name doesn't say
- * the term (e.g. "Taqwa for Teens", tagged "Spring Session") — see
- * deriveTerm. Paywall products have no Products API counterpart, so they're
- * skipped.
- */
 async function fetchProductTags(enrollments: Enrollment[]): Promise<Map<string, string[]>> {
   const ids = new Set<string>();
   for (const { lineItem } of enrollments) {
@@ -83,7 +59,6 @@ async function fetchProductTags(enrollments: Enrollment[]): Promise<Map<string, 
   return tags;
 }
 
-/** Same day next month, clamped to the month's end (Jan 31 -> Feb 28). */
 function addOneMonth(iso: string): Date {
   const date = new Date(iso);
   const next = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
@@ -93,18 +68,10 @@ function addOneMonth(iso: string): Date {
   return next;
 }
 
-/** Earliest fetch date: registration for a Fall term opens months ahead, so start in March. */
 function fetchWindowStart(academicYear: string): string {
   return `${academicYear.slice(0, 4)}-03-01T00:00:00.000Z`;
 }
 
-/**
- * Enrollments in the active academic year that missed an installment before
- * the course was paid off. "Paid off" means the discounted list price:
- * coursePricing.ts's price, times quantity, reduced by the same discount
- * fraction Squarespace applied to the first order (financial-aid codes
- * discount every installment equally, so one ratio covers the whole plan).
- */
 export async function findLapsedPaymentPlans(now = new Date()): Promise<LapsedPlansReport> {
   const academicYear = ACTIVE_REGISTRATION_ACADEMIC_YEAR;
   const orders = await fetchOrders(fetchWindowStart(academicYear), now.toISOString());
@@ -133,10 +100,6 @@ export async function findLapsedPaymentPlans(now = new Date()): Promise<LapsedPl
     const amountPaid = installments.reduce((sum, order) => sum + lineItemNet(order, lineItem), 0);
     if (amountPaid >= expectedTotal - PAID_IN_FULL_TOLERANCE) continue;
 
-    // Orders carry no "payment plan" flag. A single payment of most of the
-    // price is a one-time purchase at an early-bird or otherwise lower price
-    // (live data, Nov 2026: $450 of $500, $360 of $400), not an abandoned
-    // plan, so only count it as a plan below half the price.
     const installmentAmount = lineItemNet(first, lineItem);
     if (installments.length === 1 && installmentAmount >= expectedTotal / 2 - PAID_IN_FULL_TOLERANCE) continue;
 
@@ -167,26 +130,28 @@ export async function findLapsedPaymentPlans(now = new Date()): Promise<LapsedPl
     });
   }
 
-  // Names come from the student docs courseSync already resolved (account
-  // profile over billing name), rather than a Profiles API call per row.
   const db = getDb();
   const emails = [...new Set(lapsed.map((p) => p.email))];
   const students = emails.length
     ? await db.getAll(...emails.map((email) => db.collection(STUDENTS_COLLECTION).doc(email)))
     : [];
-  const studentByEmail = new Map(students.map((snap) => [snap.id, snap.data()]));
+  const studentByEmail = new Map(
+    students.flatMap((snap) => {
+      const parsed = studentRecordSchema.safeParse(snap.data());
+      return parsed.success ? [[snap.id, parsed.data] as const] : [];
+    })
+  );
 
   const plans = lapsed
     .map((p) => {
       const student = studentByEmail.get(p.email);
       return {
         ...p,
-        firstName: (student?.firstName as string | null) ?? null,
-        lastName: (student?.lastName as string | null) ?? null,
-        phone: (student?.phone as string | null) ?? null,
+        firstName: student?.firstName ?? null,
+        lastName: student?.lastName ?? null,
+        phone: student?.phone ?? null,
       };
     })
-    // At-risk first, soonest deadline on top; then cancelled, most recent first.
     .sort((a, b) =>
       a.status !== b.status
         ? (a.status === "at-risk" ? -1 : 1)

@@ -1,18 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateUser } from "@/lib/auth";
+import { z } from "zod";
+import { parseBody } from "@tanwir/shared/http";
 import { sendBlastBatch } from "@/server/mailApi";
 import { wrapBrandedEmail } from "@/server/emailTemplate";
 import { getEmailSend, recordEmailSend, type HistoryRecipient } from "@/server/emailHistory";
+import { errorMessage } from "@tanwir/shared/errors";
 
 export const dynamic = "force-dynamic";
 
-// Matches emailer's MAX_BATCH_SIZE; the failed subset is usually small, but
-// a large partial failure still gets chunked.
 const MAX_BATCH_SIZE = 25;
 
-interface RetryBody {
-  sendId?: string;
-}
+const retryRequestSchema = z.object({
+  sendId: z.string({ error: "sendId is required" }).min(1, "sendId is required"),
+});
 
 function chunk<T>(items: T[], size: number): T[][] {
   const chunks: T[][] = [];
@@ -20,24 +21,13 @@ function chunk<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
-/**
- * Re-sends a past blast to only the recipients it failed on, then records the
- * attempt as its own history entry linked back via `retryOf`. Content
- * (subject + body) is taken verbatim from the original send.
- */
 export async function POST(request: NextRequest) {
   const session = await authenticateUser(request);
   if (session instanceof NextResponse) return session;
 
-  let body: RetryBody;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ success: false, message: "Invalid JSON body" }, { status: 400 });
-  }
-  if (!body.sendId) {
-    return NextResponse.json({ success: false, message: "sendId is required" }, { status: 400 });
-  }
+  const parsed = await parseBody(request, retryRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const original = await getEmailSend(body.sendId);
   if (!original) {
@@ -75,7 +65,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("Retry send failed:", error);
     return NextResponse.json(
-      { success: false, message: "Retry send failed", error: (error as Error).message },
+      { success: false, message: "Retry send failed", error: errorMessage(error) },
       { status: 502 }
     );
   }

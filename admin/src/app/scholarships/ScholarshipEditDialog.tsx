@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Timestamp } from "firebase/firestore";
-import { AdminDataError, wire, writeAdminData } from "@/lib/adminDataClient";
+import { AdminDataError, updateScholarship, wire } from "@/lib/adminDataClient";
+import { isOneOf } from "@tanwir/shared/guards";
+import type { FirestoreTimestamp } from "@tanwir/shared/firestore";
 import {
   isOnOrAfterCutoff,
   normalizeConsented,
@@ -11,90 +13,76 @@ import {
   CONSENTED_CANONICAL_VALUE,
   SCHOLARSHIP_CUTOFF_ISO,
 } from "@/lib/scholarshipMatching";
-import type { ScholarshipRecord } from "@tanwir/shared/types/scholarship";
+import {
+  SCHOLARSHIP_TEXT_KEYS,
+  type ScholarshipPatch,
+  type ScholarshipRecord,
+  type ScholarshipTextKey,
+} from "@tanwir/shared/types/scholarship";
 
 type ScholarshipWithId = ScholarshipRecord & { id: string };
 
-/**
- * The free-text fields the committee can edit, all handled identically: the
- * input holds a string, and an emptied input is written back as `null` to
- * match how absent values already look on these records.
- *
- * Deliberately excluded: `form` and `submittedAt` (provenance from the
- * Squarespace form — shown read-only in the header instead), `consentedAt`
- * (follows the consent control below), and `consentEmailSentAt` (written by
- * the mailer, not a human).
- */
-const TEXT_KEYS = [
-  "firstName",
-  "lastName",
-  "email",
-  "phone",
-  "age",
-  "gender",
-  "employment",
-  "details",
-  "course",
-  "need",
-  "reviewedBy",
-  "reason",
-  "interest",
-  "comments",
-] as const;
+const TEXT_KEYS = SCHOLARSHIP_TEXT_KEYS;
+type TextKey = ScholarshipTextKey;
 
-type TextKey = (typeof TEXT_KEYS)[number];
+const STATUS_VALUES = ["", "approved", "denied"] as const;
+const ZAKAT_VALUES = ["", "Yes", "No"] as const;
+const CONSENT_VALUES = ["recorded", "not-recorded"] as const;
 
 interface FormState {
   text: Record<TextKey, string>;
-  status: "" | "approved" | "denied";
-  zakat: "" | "Yes" | "No";
-  consent: "recorded" | "not-recorded";
-  /** `yyyy-mm-dd`, or "" for no review date on file. */
+  status: (typeof STATUS_VALUES)[number];
+  zakat: (typeof ZAKAT_VALUES)[number];
+  consent: (typeof CONSENT_VALUES)[number];
   reviewDate: string;
 }
 
-function dateInputValue(value: unknown): string {
-  if (!(value instanceof Timestamp)) return "";
+function dateInputValue(value: FirestoreTimestamp | null | undefined): string {
+  if (!value) return "";
   const date = value.toDate();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-/**
- * Reads the date input back as *local* midnight — the same frame the table
- * renders it in, so a saved day never shows back a day off for anyone west
- * of UTC.
- */
 function dateInputToTimestamp(value: string): Timestamp | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return null;
   return Timestamp.fromDate(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
 }
 
-function formatDate(value: unknown): string | null {
-  if (!(value instanceof Timestamp)) return null;
+function formatDate(value: FirestoreTimestamp | string | null | undefined): string | null {
+  if (!value || typeof value !== "object") return null;
   return value.toDate().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+function textOf(value: string | number | null | undefined): string {
+  return value == null ? "" : String(value);
+}
+
 function initialForm(record: ScholarshipWithId): FormState {
-  const text = {} as Record<TextKey, string>;
-  for (const key of TEXT_KEYS) {
-    // Not every "text" field is stored as a string — `age` is a number on
-    // nearly every record — so coerce for the input.
-    const value = record[key];
-    text[key] = value == null ? "" : String(value);
-  }
+  const text: Record<TextKey, string> = {
+    firstName: textOf(record.firstName),
+    lastName: textOf(record.lastName),
+    email: textOf(record.email),
+    phone: textOf(record.phone),
+    age: textOf(record.age),
+    gender: textOf(record.gender),
+    employment: textOf(record.employment),
+    details: textOf(record.details),
+    course: textOf(record.course),
+    need: textOf(record.need),
+    reviewedBy: textOf(record.reviewedBy),
+    reason: textOf(record.reason),
+    interest: textOf(record.interest),
+    comments: textOf(record.comments),
+  };
 
   const status = normalizeStatus(record.status);
   const zakat = normalizeZakat(record.zakat);
 
   return {
     text,
-    // Seeded from the normalized reading, not the raw string, since that's
-    // the only thing a fixed set of options can represent. The save below
-    // diffs against these same normalized values, so a record already
-    // storing "Approved" isn't rewritten to "approved" just by being opened.
     status: status === "unknown" ? "" : status,
     zakat: zakat === "unknown" ? "" : zakat === "yes" ? "Yes" : "No",
     consent: normalizeConsented(record.consented) === "yes" ? "recorded" : "not-recorded",
@@ -119,8 +107,6 @@ export default function ScholarshipEditDialog({
 
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
-  // Escape and backdrop clicks discard, so when there's something to lose
-  // they ask first rather than throwing away a half-written comment.
   const requestClose = useCallback(() => {
     if (saving) return;
     if (dirty) {
@@ -157,17 +143,11 @@ export default function ScholarshipEditDialog({
       return;
     }
 
-    // Only changed fields go in the write. This collection is maintained
-    // outside this codebase, so a save touches exactly what was edited and
-    // leaves every other field — including ones this form doesn't show — as
-    // whoever wrote them left them.
-    const payload: Record<string, unknown> = {};
+    const payload: ScholarshipPatch = {};
 
     for (const key of TEXT_KEYS) {
       const next = form.text[key].trim();
       if (next === initial.text[key].trim()) continue;
-      // Keep a numeric field numeric when the edit still reads as a number,
-      // rather than silently converting it to a string.
       const asNumber = Number(next);
       payload[key] =
         next === "" ? null : typeof record[key] === "number" && Number.isFinite(asNumber) ? asNumber : next;
@@ -186,16 +166,10 @@ export default function ScholarshipEditDialog({
     if (form.consent !== initial.consent) {
       if (form.consent === "recorded") {
         payload.consented = CONSENTED_CANONICAL_VALUE;
-        // Don't overwrite a consent time that's already on the record — only
-        // stamp one when consent is being recorded here for the first time.
         if (record.consentedAt == null) {
           payload.consentedAt = wire.serverTimestamp();
         }
       } else {
-        // `consented` is only ever written when consent was actually given —
-        // "not recorded" is the *absence* of the field, not a negative value
-        // (see @/types/scholarship) — so withdrawing it removes both fields
-        // rather than writing a "No" no other record carries.
         payload.consented = wire.deleteField();
         payload.consentedAt = wire.deleteField();
       }
@@ -209,9 +183,7 @@ export default function ScholarshipEditDialog({
     setSaving(true);
     setError(null);
     try {
-      // Goes through the api service, which writes Firestore, patches its
-      // cache, and notifies every open Scholarships page to refetch.
-      await writeAdminData(`scholarships/${encodeURIComponent(record.id)}`, "PATCH", payload);
+      await updateScholarship(record.id, payload);
       onClose();
     } catch (cause) {
       console.error(`Failed to save scholarship ${record.id}:`, cause);
@@ -263,8 +235,6 @@ export default function ScholarshipEditDialog({
   );
 
   const submitted = formatDate(record.submittedAt);
-  // Names the record from how it looked when it was opened, so the heading
-  // doesn't shift around while the name fields themselves are being edited.
   const openedAs = [record.firstName, record.lastName].filter(Boolean).join(" ") || record.email;
   const provenance = [openedAs, record.form, submitted && `submitted ${submitted}`].filter(Boolean).join(" · ");
   const reviewOutOfScope =
@@ -283,9 +253,6 @@ export default function ScholarshipEditDialog({
       }}
     >
       <div className="sch-dialog" role="dialog" aria-modal="true" aria-labelledby="sch-dialog-title">
-        {/* Validated in handleSubmit instead: the input types are here for the
-            right mobile keyboard, not to have the browser refuse a save over
-            data that arrived malformed from the form feed. */}
         <form onSubmit={handleSubmit} noValidate>
           <header className="sch-dialog-head">
             <div>
@@ -334,7 +301,10 @@ export default function ScholarshipEditDialog({
                   id="sch-status"
                   className="sch-input"
                   value={form.status}
-                  onChange={(event) => setForm((prev) => ({ ...prev, status: event.target.value as FormState["status"] }))}
+                  onChange={(event) => {
+                    const status = event.target.value;
+                    if (isOneOf(STATUS_VALUES, status)) setForm((prev) => ({ ...prev, status }));
+                  }}
                 >
                   <option value="">Unset</option>
                   <option value="approved">Approved</option>
@@ -352,7 +322,10 @@ export default function ScholarshipEditDialog({
                   id="sch-zakat"
                   className="sch-input"
                   value={form.zakat}
-                  onChange={(event) => setForm((prev) => ({ ...prev, zakat: event.target.value as FormState["zakat"] }))}
+                  onChange={(event) => {
+                    const zakat = event.target.value;
+                    if (isOneOf(ZAKAT_VALUES, zakat)) setForm((prev) => ({ ...prev, zakat }));
+                  }}
                 >
                   <option value="">Unset</option>
                   <option value="Yes">Yes</option>
@@ -369,7 +342,10 @@ export default function ScholarshipEditDialog({
                   id="sch-consent"
                   className="sch-input"
                   value={form.consent}
-                  onChange={(event) => setForm((prev) => ({ ...prev, consent: event.target.value as FormState["consent"] }))}
+                  onChange={(event) => {
+                    const consent = event.target.value;
+                    if (isOneOf(CONSENT_VALUES, consent)) setForm((prev) => ({ ...prev, consent }));
+                  }}
                 >
                   <option value="not-recorded">Not recorded</option>
                   <option value="recorded">Recorded</option>

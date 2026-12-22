@@ -3,14 +3,15 @@ import { requireAuth } from "@/lib/auth";
 import { runCourseSync } from "@/server/courseSync";
 import { reloadDatasets, type Dataset } from "@/lib/adminData";
 import { syncCoursesWritten, syncRunCounter } from "@/lib/telemetry";
+import { errorMessage, type Thrown } from "@tanwir/shared/errors";
+import { z } from "zod";
+import { parseBody } from "@tanwir/shared/http";
+
+const syncRequestSchema = z.object({ since: z.string().optional() }).catch({});
 
 async function parseSince(request: NextRequest): Promise<string | undefined> {
-  try {
-    const body = await request.json();
-    return typeof body?.since === "string" ? body.since : undefined;
-  } catch {
-    return undefined;
-  }
+  const body = await parseBody(request, syncRequestSchema, { emptyBody: {} });
+  return body.ok ? body.data.since : undefined;
 }
 
 export async function POST(request: NextRequest) {
@@ -23,21 +24,17 @@ export async function POST(request: NextRequest) {
     const summary = await runCourseSync(since ? { since } : undefined);
     syncRunCounter.add(1, { outcome: summary.errors > 0 ? "partial" : "success" });
     syncCoursesWritten.record(summary.coursesSynced);
-    // Refresh the api's cached admin data (and every open admin tab) only
-    // for what this run actually wrote.
     const changed: Dataset[] = [
       ...(summary.coursesSynced > 0 ? (["students", "courses"] as const) : []),
       ...(summary.eventRegistrationsSynced > 0 ? (["eventRegistrations"] as const) : []),
     ];
-    // A failed reload only leaves the cache stale until the next one; it
-    // shouldn't fail a sync that already wrote successfully.
-    if (changed.length > 0) await reloadDatasets(changed).catch((e) => console.error("Admin data reload failed:", e));
+    if (changed.length > 0) await reloadDatasets(changed).catch((e: Thrown) => console.error("Admin data reload failed:", e));
     return NextResponse.json({ success: true, ...summary });
   } catch (error) {
     console.error("Squarespace course sync failed:", error);
     syncRunCounter.add(1, { outcome: "error" });
     return NextResponse.json(
-      { success: false, message: "Sync failed", error: (error as Error).message },
+      { success: false, message: "Sync failed", error: errorMessage(error) },
       { status: 500 }
     );
   }

@@ -1,7 +1,6 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Helper functions
     function isAuthenticated() {
       return request.auth != null;
     }
@@ -16,7 +15,6 @@ service cloud.firestore {
         get(/databases/$(database)/documents/authorizedUsers/$(request.auth.uid)).data.Role == 'admin';
     }
 
-    // Allow reading authorizedUsers collection for authenticated users
     match /authorizedUsers/{userId} {
       allow read, list: if request.auth != null;
 
@@ -27,60 +25,44 @@ service cloud.firestore {
       allow delete: if isAdmin() || request.auth.token.email == resource.data.studentInfo.email;
     }
 
-
-    // Assignments collection rules
     match /assignments/{assignmentId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
 
-      // Attachments subcollection
       match /attachments/{attachmentId} {
         allow read: if isAuthorizedUser();
         allow create, update, delete: if isAdmin();
       }
 
-      // Questions subcollection
       match /questions/{questionId} {
         allow read: if isAuthorizedUser();
         allow create, update, delete: if isAdmin();
       }
 
-      // Student answers subcollection
       match /results/{resultId} {
        allow read: if isAuthorizedUser();
-        // Only students can create answers
         allow create: if isAuthorizedUser();
-        // Only admins can grade (update)
         allow update: if isAdmin();
         allow delete: if isAdmin();
       }
 
-      // Discussions subcollection
       match /discussions/{discussionId} {
         allow read: if isAuthorizedUser();
-        // Anyone authorized can create discussions
         allow create: if isAuthorizedUser();
-        // Users can only update/delete their own discussions
         allow update, delete: if isAuthorizedUser() &&
           resource.data.UserId == request.auth.uid;
       }
     }
-    // Courses collection rules
     match /courses/{courseId} {
-      // Anyone who is an authorized user can read courses
       allow read, update: if isAuthorizedUser();
-      // Only admins can create/update/delete courses
       allow create, update, delete: if isAdmin();
     }
 
-    // Course enrollments rules
     match /courseEnrollments/{enrollmentId} {
-      // Users can read enrollments they are part of
       allow read: if isAuthorizedUser() && (
         resource.data.UserId == request.auth.uid ||
         isAdmin()
       );
-      // Only admins can create/update/delete enrollments
       allow create, update, delete: if isAdmin();
     }
 
@@ -90,47 +72,33 @@ service cloud.firestore {
 
     match /codes/{codeId} {
       allow read, update, delete: if isAuthorizedUser();
-      allow create: if true;  // Extension writes codes with API key only
+      allow create: if true;
     }
 
-    // Class Sessions - Only admins can create/update/delete
     match /classSessions/{sessionId} {
       allow read: if isAuthorizedUser();
       allow create, update, delete: if isAdmin();
     }
-    // Programs collection - Admin read access
     match /programs/{programId} {
       allow read: if isAdmin();
-      allow write: if false; // Programs are created externally, no write access needed
+      allow write: if false;
     }
 
-    // Attendance Records
     match /attendance/{attendanceId} {
       allow read: if isAuthorizedUser();
 
-      // Admins can do everything
       allow create, update, delete: if isAdmin();
 
-      // Authorized users can create their own attendance when session is active
       allow create: if isAuthorizedUser() &&
                       request.auth.uid == request.resource.data.StudentId &&
                       request.resource.data.MarkedBy == request.auth.uid;
     }
 
-    // --- Squarespace course-sync admin dashboard (admin/) ---
-    // Dashboard access is its own allow-list, administrators/{uid}, kept
-    // apart from authorizedUsers/ above: that collection belongs to the
-    // student app, which lets users create their own doc, so membership
-    // there must never grant dashboard access. Same check as the api's
-    // isAdministrator (api/src/lib/auth.ts).
     function isDashboardAdmin() {
       return request.auth != null &&
         exists(/databases/$(database)/documents/administrators/$(request.auth.uid));
     }
 
-    // An admin may read only their own entry. No client writes: admins are
-    // added/removed from the Firebase console or with
-    // api/scripts/migrate-administrators.mjs (firebase-admin bypasses rules).
     match /administrators/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if false;
@@ -140,51 +108,22 @@ service cloud.firestore {
       allow read, write: if isDashboardAdmin();
     }
 
-    // Contact warehouse — consolidated across students/mailchimp/event/legacy
-    // sources. Written only by the server-side sync (firebase-admin, bypasses
-    // rules); the admin dashboard reads it live the same way it reads
-    // students above.
     match /contacts/{contactId} {
       allow read, write: if isDashboardAdmin();
     }
 
-    // Change signal for the admin screens' cached data (api service,
-    // api/src/lib/adminData.ts): one counter per dataset, bumped after every
-    // write/sync. Open admin tabs listen to this doc only and refetch from
-    // the api — written only server-side.
     match /cacheVersions/{docId} {
       allow read: if isDashboardAdmin();
     }
 
-    // Event registrations (admin /events). Written only by the server-side
-    // Squarespace sync (firebase-admin), so the dashboard only needs read.
     match /eventRegistrations/{registrationId} {
       allow read: if isDashboardAdmin();
     }
 
-    // The dashboard runs collectionGroup(db, "courses") to load every
-    // student's courses in one live query. A rule scoped to the literal
-    // nested path (/students/{id}/courses/{id}) only governs direct
-    // subcollection access — collection-group queries need a recursive
-    // wildcard rule to be permitted at all. Two attempts at restricting this
-    // to just students/* by inspecting the wildcard-captured `path` (list
-    // indexing, then regex .matches()) both silently denied the entire
-    // query instead of just filtering it — collection-group list rules seem
-    // to require the condition be independent of path segment inspection to
-    // evaluate at all. Falling back to a plain admin-claim grant on any
-    // `courses` collection: the admin-claim token is only ever minted by
-    // our own trusted server code and handed out to whoever already holds
-    // ADMIN_TOKEN, and the dashboard's own client code never constructs a
-    // reference to the top-level courses catalog — so the actual exposure
-    // this adds is narrow (a trusted admin hand-crafting raw SDK calls).
     match /{path=**}/courses/{courseId} {
       allow read, write: if isDashboardAdmin();
     }
 
-    // Default deny for all other collections. Note: the Email Console's
-    // `emailSends` log (admin/src/server/emailHistory.ts) lives here on
-    // purpose — it's only ever touched by firebase-admin server-side, so the
-    // default deny is the correct rule for it and no client ever reads it.
     match /{document=**} {
       allow read, write: if false;
     }

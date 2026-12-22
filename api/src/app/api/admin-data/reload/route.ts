@@ -1,19 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
+import { reloadRequestSchema } from "@tanwir/shared/adminData";
+import { errorMessage } from "@tanwir/shared/errors";
 import { requireAuth } from "@/lib/auth";
-import { DATASETS, isDataset, reloadDatasets } from "@/lib/adminData";
+import { DATASETS, isDataset, reloadDatasets, type Dataset } from "@/lib/adminData";
+import { parseBody } from "@tanwir/shared/http";
 
-/**
- * POST /api/admin-data/reload {"datasets": ["courses", "students"]}: reloads
- * those datasets from Firestore and notifies open admin tabs. Called by
- * admin's course/contact syncs after they write. Omit `datasets` to reload all.
- */
 export async function POST(request: NextRequest) {
   const unauthorized = requireAuth(request);
   if (unauthorized) return unauthorized;
 
-  const body = (await request.json().catch(() => ({}))) as { datasets?: unknown };
-  const requested = Array.isArray(body.datasets) ? body.datasets : [...DATASETS];
-  const datasets = requested.filter((d): d is (typeof DATASETS)[number] => typeof d === "string" && isDataset(d));
+  const body = await parseBody(request, reloadRequestSchema, { emptyBody: {} });
+  if (!body.ok) return body.response;
+  const requested = body.data.datasets ?? [...DATASETS];
+  const datasets = requested.filter((d): d is Dataset => isDataset(d));
   if (datasets.length === 0) {
     return NextResponse.json({ success: false, message: "no known datasets given" }, { status: 400 });
   }
@@ -22,6 +21,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, reloaded: datasets });
   } catch (error) {
     console.error("Failed to reload admin data:", error);
-    return NextResponse.json({ success: false, message: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ success: false, message: errorMessage(error) }, { status: 500 });
   }
 }

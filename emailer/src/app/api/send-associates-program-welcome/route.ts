@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { sendGmailEmail, isValidEmail, GmailError } from "@/lib/gmail";
+import { z } from "zod";
+import { errorMessage } from "@tanwir/shared/errors";
+import { parseBody } from "@tanwir/shared/http";
+import { blastRecipientSchema } from "@tanwir/shared/types/email";
 
-interface AssociatesProgramWelcomeRequest {
-  recipients: { email: string; name?: string }[];
-  senderName?: string;
-  senderEmail?: string;
-}
+const associatesProgramWelcomeRequestSchema = z.object({
+  recipients: z
+    .array(blastRecipientSchema, { error: "At least one recipient is required" })
+    .min(1, "At least one recipient is required"),
+  senderName: z.string().optional(),
+  senderEmail: z.string().optional(),
+});
 
 function buildHtml(): string {
   return `
@@ -43,11 +49,9 @@ export async function POST(request: NextRequest) {
   const unauthorized = requireAuth(request);
   if (unauthorized) return unauthorized;
 
-  const { recipients, senderName, senderEmail } = (await request.json()) as AssociatesProgramWelcomeRequest;
-
-  if (!recipients || !Array.isArray(recipients) || recipients.length === 0) {
-    return NextResponse.json({ success: false, message: "At least one recipient is required" }, { status: 400 });
-  }
+  const body = await parseBody(request, associatesProgramWelcomeRequestSchema);
+  if (!body.ok) return body.response;
+  const { recipients, senderName, senderEmail } = body.data;
 
   const invalidEmails = recipients.filter((recipient) => !isValidEmail(recipient.email));
   if (invalidEmails.length > 0) {
@@ -74,7 +78,7 @@ export async function POST(request: NextRequest) {
       results.push({
         email: recipient.email,
         success: false,
-        error: error instanceof GmailError ? error.body : (error as Error).message,
+        error: error instanceof GmailError ? error.body : errorMessage(error),
       });
     }
   }

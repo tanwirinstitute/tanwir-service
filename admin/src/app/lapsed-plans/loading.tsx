@@ -1,6 +1,5 @@
 import Image from "next/image";
 
-/** Shown while the page pulls this year's orders from Squarespace (a few seconds). */
 export default function LapsedPlansLoading() {
   return (
     <main className="dashboard-shell">

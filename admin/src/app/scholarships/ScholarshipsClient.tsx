@@ -5,14 +5,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
-import { Timestamp } from "firebase/firestore";
 import { useAdminDataset } from "@/lib/adminDataClient";
+import type { FirestoreTimestamp } from "@tanwir/shared/firestore";
+import { isOneOf } from "@tanwir/shared/guards";
 import { getClientAuth } from "@/lib/firebaseClient";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 import SignOutButton from "../SignOutButton";
 import ScholarshipEditDialog from "./ScholarshipEditDialog";
 import type { ScholarshipRecord } from "@tanwir/shared/types/scholarship";
-import type { CourseRecord } from "@tanwir/shared/types/student";
 import { courseLabel } from "@tanwir/shared/courseDisplay";
 import {
   committedAmount,
@@ -33,12 +33,15 @@ import {
 } from "@/lib/scholarshipMatching";
 
 type ScholarshipWithId = ScholarshipRecord & { id: string };
-type ZakatFilter = "all" | "yes" | "no";
-type ConsentFilter = "all" | "yes";
-type StatusFilter = "all" | "approved" | "denied";
+const ZAKAT_FILTERS = ["all", "yes", "no"] as const;
+const CONSENT_FILTERS = ["all", "yes"] as const;
+const STATUS_FILTERS = ["all", "approved", "denied"] as const;
+type ZakatFilter = (typeof ZAKAT_FILTERS)[number];
+type ConsentFilter = (typeof CONSENT_FILTERS)[number];
+type StatusFilter = (typeof STATUS_FILTERS)[number];
 
-function toMillis(value: unknown): number | null {
-  return value instanceof Timestamp ? value.toDate().getTime() : null;
+function toMillis(value: FirestoreTimestamp | string | null | undefined): number | null {
+  return value && typeof value === "object" ? value.toMillis() : null;
 }
 
 function formatDate(millis: number | null): string {
@@ -46,14 +49,12 @@ function formatDate(millis: number | null): string {
   return new Date(millis).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-function initials(record: { firstName: string | null; lastName: string | null; email: string | null }): string {
+function initials(record: Pick<ScholarshipRecord, "firstName" | "lastName" | "email">): string {
   const first = record.firstName?.trim()?.[0];
   const last = record.lastName?.trim()?.[0];
   const combined = [first, last].filter(Boolean).join("");
   return (combined || record.email?.[0] || "?").toUpperCase();
 }
-
-/* --- Icons: hand-rolled inline SVGs, matching the rest of the admin app --- */
 
 type IconProps = { className?: string };
 
@@ -161,12 +162,9 @@ function ScholarshipsSkeleton() {
 interface Row {
   scholarship: ScholarshipWithId;
   status: "approved" | "denied" | "unknown";
-  /** Zakat-*eligible* — not consent; see @/lib/scholarshipMatching docblock. */
   zakat: "yes" | "no" | "unknown";
-  /** Actually consented to their award being funded from Zakat — separate from `zakat` above. */
   consented: "yes" | "unknown";
   reviewMillis: number | null;
-  /** Shown whenever a redemption exists, regardless of eligibility/consent — see amountCovered for the consent-gated figure. */
   match: ScholarshipMatch | null;
   amountCovered: number | null;
 }
@@ -192,8 +190,6 @@ export default function ScholarshipsClient() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("approved");
   const [zakatFilter, setZakatFilter] = useState<ZakatFilter>("all");
   const [consentFilter, setConsentFilter] = useState<ConsentFilter>("all");
-  // The record as it was when Edit was clicked — not a live lookup, so the
-  // snapshot listener below can't reset a half-filled form underneath the user.
   const [editing, setEditing] = useState<ScholarshipWithId | null>(null);
 
   const signOutAndRedirect = useCallback(async () => {
@@ -211,12 +207,9 @@ export default function ScholarshipsClient() {
     });
   }, [router]);
 
-  // Both come from the api service's cache (see @/lib/adminDataClient),
-  // refetched whenever another admin or a sync changes them.
-  const scholarshipData = useAdminDataset<ScholarshipRecord>("scholarships", signedIn);
-  const courseData = useAdminDataset<CourseRecord>("courses", signedIn);
+  const scholarshipData = useAdminDataset("scholarships", signedIn);
+  const courseData = useAdminDataset("courses", signedIn);
 
-  // 401/403: session expired or removed from administrators — log in again.
   const dataError = scholarshipData.error ?? courseData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;
@@ -261,8 +254,6 @@ export default function ScholarshipsClient() {
         const consented = normalizeConsented(s.consented);
         const reviewMillis = toMillis(s.reviewDate) ?? toMillis(s.submittedAt);
 
-        // Redeemed discount is real regardless of consent — show it whenever it exists.
-        // Only the dollar figure counted toward "Covered by Zakat" waits on consent.
         const eligibleForMatching = status === "approved" && zakat === "yes" && consented === "yes";
         const match = computeMatch(s, reviewMillis, courses);
         const amountCovered = eligibleForMatching && match.kind === "matched" ? committedAmount(match.redemption) : null;
@@ -410,17 +401,32 @@ export default function ScholarshipsClient() {
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            if (isOneOf(STATUS_FILTERS, e.target.value)) setStatusFilter(e.target.value);
+          }}
+        >
           <option value="all">All statuses</option>
           <option value="approved">Approved</option>
           <option value="denied">Denied</option>
         </select>
-        <select value={zakatFilter} onChange={(e) => setZakatFilter(e.target.value as ZakatFilter)}>
+        <select
+          value={zakatFilter}
+          onChange={(e) => {
+            if (isOneOf(ZAKAT_FILTERS, e.target.value)) setZakatFilter(e.target.value);
+          }}
+        >
           <option value="all">Eligible: all</option>
           <option value="yes">Eligible: yes</option>
           <option value="no">Eligible: no</option>
         </select>
-        <select value={consentFilter} onChange={(e) => setConsentFilter(e.target.value as ConsentFilter)}>
+        <select
+          value={consentFilter}
+          onChange={(e) => {
+            if (isOneOf(CONSENT_FILTERS, e.target.value)) setConsentFilter(e.target.value);
+          }}
+        >
           <option value="all">Consent: all</option>
           <option value="yes">Consent: recorded</option>
         </select>

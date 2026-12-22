@@ -21,12 +21,6 @@ interface EventGroup {
   registrations: RegistrationWithId[];
 }
 
-/**
- * Recurring events (e.g. the Annual Arafat Program) reuse the same name
- * every year — sometimes across more than one productId within a single
- * year — so an event is grouped by name + the year people registered, not
- * by productId.
- */
 function eventKey(registration: EventRegistrationRecord): string {
   return `${registration.productName.trim()}::${registration.registeredOn.slice(0, 4)}`;
 }
@@ -45,8 +39,6 @@ function csvCell(value: string | number | null): string {
   const text = value === null ? "" : String(value);
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
-
-/* --- Icons: hand-rolled inline SVGs, matching the rest of the admin app --- */
 
 type IconProps = { className?: string };
 
@@ -169,11 +161,8 @@ export default function EventsClient() {
     });
   }, [router]);
 
-  // From the api service's cache (see @/lib/adminDataClient), refetched
-  // whenever a sync changes it.
-  const registrationsData = useAdminDataset<EventRegistrationRecord>("eventRegistrations", signedIn);
+  const registrationsData = useAdminDataset("eventRegistrations", signedIn);
 
-  // 401/403: session expired or removed from administrators — log in again.
   const dataError = registrationsData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;
@@ -186,7 +175,6 @@ export default function EventsClient() {
     [registrationsData.rows]
   );
 
-  // Most recent event first.
   const events = useMemo(() => {
     const groups = new Map<string, EventGroup>();
     registrations.forEach((registration, id) => {
