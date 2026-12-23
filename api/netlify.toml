@@ -11,5 +11,8 @@
   # build in that case.
   ignore = "[ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- api packages package.json package-lock.json"
 
+[functions]
+  directory = "api/netlify/functions"
+
 [[plugins]]
   package = "@netlify/plugin-nextjs"

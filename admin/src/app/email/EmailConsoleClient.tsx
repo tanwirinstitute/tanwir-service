@@ -6,6 +6,7 @@ import Link from "next/link";
 import SignOutButton from "../SignOutButton";
 import RichTextEditor from "./RichTextEditor";
 import SendHistory from "./SendHistory";
+import ScheduledEmails from "./ScheduledEmails";
 import { z } from "zod";
 import {
   blastBatchResultSchema,
@@ -18,6 +19,7 @@ import {
   type SectionCatalogEntry,
 } from "@tanwir/shared/types/email";
 import { errorMessage } from "@tanwir/shared/errors";
+import { scheduledEmailSchema } from "@tanwir/shared/types/scheduledEmail";
 import { apiRequest } from "@/lib/tanwirApiClient";
 import { GMAIL_RATE_WINDOW_MS, GMAIL_SENDS_PER_MINUTE, isRateLimitedResult } from "@tanwir/shared/emailRateLimit";
 
@@ -28,7 +30,8 @@ type ConsoleView = "compose" | "history";
 
 
 type AudienceType = "all" | "course" | "event";
-type SendPhase = "idle" | "confirming" | "sending" | "done";
+type SendPhase = "idle" | "confirming" | "sending" | "done" | "scheduled";
+type DeliveryMode = "now" | "later";
 type TestStatus = "idle" | "sending" | "sent" | "error";
 
 interface Progress {
@@ -53,6 +56,32 @@ interface Audience {
 }
 
 const BATCH_SIZE = 25;
+
+function pad(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function toLocalInputValue(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function nextFullHour(): string {
+  const date = new Date();
+  date.setHours(date.getHours() + 1, 0, 0, 0);
+  return toLocalInputValue(date);
+}
+
+function formatScheduledTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+const scheduleResponseSchema = z.object({ scheduled: scheduledEmailSchema });
 const MAX_ATTEMPTS = 3;
 
 function sleep(ms: number): Promise<void> {
@@ -106,6 +135,11 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
   const [testError, setTestError] = useState<string | null>(null);
 
   const [sendPhase, setSendPhase] = useState<SendPhase>("idle");
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("now");
+  const [scheduleAt, setScheduleAt] = useState(nextFullHour);
+  const [scheduling, setScheduling] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduledFor, setScheduledFor] = useState<string | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [historySaved, setHistorySaved] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -310,8 +344,46 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
     return () => window.removeEventListener("beforeunload", warn);
   }, [sendPhase]);
 
+  const scheduleBlast = useCallback(async () => {
+    const sendAt = new Date(scheduleAt);
+    if (Number.isNaN(sendAt.getTime())) {
+      setScheduleError("Pick a date and time");
+      return;
+    }
+    if (sendAt.getTime() < Date.now()) {
+      setScheduleError("Pick a time in the future");
+      return;
+    }
+    setScheduling(true);
+    setScheduleError(null);
+    try {
+      const data = await apiRequest("/api/email/scheduled", scheduleResponseSchema, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subject,
+          bodyHtml,
+          audienceLabel,
+          audience: buildAudience(),
+          sendAt: sendAt.toISOString(),
+        }),
+      });
+      setScheduledFor(data.scheduled.sendAt);
+      setHistoryKey((k) => k + 1);
+      setSendPhase("scheduled");
+    } catch (err) {
+      setScheduleError(errorMessage(err));
+    } finally {
+      setScheduling(false);
+    }
+  }, [scheduleAt, subject, bodyHtml, audienceLabel, buildAudience]);
+
   const startOver = useCallback(() => {
     setSendPhase("idle");
+    setDeliveryMode("now");
+    setScheduleAt(nextFullHour());
+    setScheduleError(null);
+    setScheduledFor(null);
     setProgress(null);
     setHistorySaved(true);
     setSubject("");
@@ -356,7 +428,29 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
       </div>
 
       {view === "history" ? (
-        <SendHistory refreshKey={historyKey} />
+        <>
+          <ScheduledEmails refreshKey={historyKey} />
+          <SendHistory refreshKey={historyKey} />
+        </>
+      ) : sendPhase === "scheduled" && scheduledFor ? (
+        <div className="ec-panel ec-summary">
+          <h2>Email scheduled</h2>
+          <p>
+            &ldquo;{subject}&rdquo; will go to <strong>{audienceLabel}</strong> on <strong>{formatScheduledTime(scheduledFor)}</strong>.
+          </p>
+          <p className="ec-hint">
+            It sends on its own, so you can close this tab. Recipients are picked at send time. You can cancel it from the History tab
+            until it starts.
+          </p>
+          <div className="ec-modal-actions">
+            <button type="button" className="ec-btn" onClick={() => setView("history")}>
+              View scheduled emails
+            </button>
+            <button type="button" className="ec-btn ec-btn-primary" onClick={startOver}>
+              Compose another email
+            </button>
+          </div>
+        </div>
       ) : sendPhase === "done" && progress ? (
         <div className="ec-panel ec-summary">
           <h2>Send complete</h2>
@@ -586,13 +680,63 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
             <p>
               Audience: <strong>{audienceLabel}</strong>. This sends a real email to every recipient and can&apos;t be undone.
             </p>
-            <div className="ec-modal-actions">
-              <button type="button" className="ec-btn" onClick={() => setSendPhase("idle")}>
-                Cancel
-              </button>
-              <button type="button" className="ec-btn ec-btn-primary" onClick={confirmBlast}>
+            <div className="segmented">
+              <button
+                type="button"
+                className={deliveryMode === "now" ? "segmented-btn active" : "segmented-btn"}
+                onClick={() => setDeliveryMode("now")}
+              >
                 Send now
               </button>
+              <button
+                type="button"
+                className={deliveryMode === "later" ? "segmented-btn active" : "segmented-btn"}
+                onClick={() => setDeliveryMode("later")}
+              >
+                Schedule
+              </button>
+            </div>
+            {deliveryMode === "later" && (
+              <div className="ec-field">
+                <label className="ec-label" htmlFor="ec-schedule-at">
+                  Send on
+                </label>
+                <input
+                  id="ec-schedule-at"
+                  className="search-input"
+                  type="datetime-local"
+                  value={scheduleAt}
+                  min={toLocalInputValue(new Date())}
+                  onChange={(e) => setScheduleAt(e.target.value)}
+                />
+                <p className="ec-hint">
+                  Your local time ({Intl.DateTimeFormat().resolvedOptions().timeZone}). The recipient count may change if more students
+                  register before then.
+                </p>
+              </div>
+            )}
+            {scheduleError && <p className="ec-error">{scheduleError}</p>}
+            <div className="ec-modal-actions">
+              <button
+                type="button"
+                className="ec-btn"
+                onClick={() => {
+                  setSendPhase("idle");
+                  setScheduleError(null);
+                }}
+                disabled={scheduling}
+              >
+                Cancel
+              </button>
+              {deliveryMode === "now" ? (
+                <button type="button" className="ec-btn ec-btn-primary" onClick={confirmBlast}>
+                  Send now
+                </button>
+              ) : (
+                <button type="button" className="ec-btn ec-btn-primary" onClick={() => void scheduleBlast()} disabled={scheduling}>
+                  {scheduling ? "Scheduling…" : "Schedule email"}
+                </button>
+              )}
             </div>
           </div>
         </div>
