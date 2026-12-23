@@ -3,6 +3,7 @@ import { authenticateUser } from "@/lib/auth";
 import { z } from "zod";
 import { parseBody } from "@tanwir/shared/http";
 import { sendBlastBatch } from "@/server/mailApi";
+import { GMAIL_SENDS_PER_MINUTE, isRateLimitedResult } from "@tanwir/shared/emailRateLimit";
 import { wrapBrandedEmail } from "@/server/emailTemplate";
 import { getEmailSend, recordEmailSend, type HistoryRecipient } from "@/server/emailHistory";
 import { errorMessage } from "@tanwir/shared/errors";
@@ -10,6 +11,7 @@ import { errorMessage } from "@tanwir/shared/errors";
 export const dynamic = "force-dynamic";
 
 const MAX_BATCH_SIZE = 25;
+const RETRY_DEFERRED = "Not sent yet: over Gmail's per-minute limit. Retry this send again in a minute.";
 
 const retryRequestSchema = z.object({
   sendId: z.string({ error: "sendId is required" }).min(1, "sendId is required"),
@@ -44,15 +46,25 @@ export async function POST(request: NextRequest) {
 
   const htmlContent = wrapBrandedEmail(original.bodyHtml);
   const attempted: HistoryRecipient[] = [];
+  const toSend = failed.slice(0, GMAIL_SENDS_PER_MINUTE);
+  const deferred: HistoryRecipient[] = failed
+    .slice(GMAIL_SENDS_PER_MINUTE)
+    .map((r) => ({ email: r.email, name: r.name, status: "failed", error: RETRY_DEFERRED }));
+  let rateLimited = false;
 
   try {
-    for (const batch of chunk(failed, MAX_BATCH_SIZE)) {
+    for (const batch of chunk(toSend, MAX_BATCH_SIZE)) {
+      if (rateLimited) {
+        deferred.push(...batch.map((r): HistoryRecipient => ({ email: r.email, name: r.name, status: "failed", error: RETRY_DEFERRED })));
+        continue;
+      }
       const nameByEmail = new Map(batch.map((r) => [r.email, r.name]));
       const result = await sendBlastBatch({
         recipients: batch.map((r) => ({ email: r.email, name: r.name ?? undefined })),
         subject: original.subject,
         htmlContent,
       });
+      rateLimited = result.results.some(isRateLimitedResult);
       for (const r of result.results) {
         attempted.push({
           email: r.email,
@@ -71,14 +83,14 @@ export async function POST(request: NextRequest) {
   }
 
   const sent = attempted.filter((r) => r.status === "sent").length;
-  const stillFailed = attempted.length - sent;
+  const stillFailed = attempted.length - sent + deferred.length;
 
   const newSendId = await recordEmailSend({
     createdBy: { uid: session.uid, email: session.email, name: session.name },
     subject: original.subject,
     bodyHtml: original.bodyHtml,
     audienceLabel: `${original.audienceLabel} — retry of failed`,
-    recipients: attempted,
+    recipients: [...attempted, ...deferred],
     retryOf: original.id,
   });
 

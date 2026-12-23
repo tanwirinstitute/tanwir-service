@@ -17,6 +17,7 @@ export const courseCatalogEntrySchema = z.object({
   displayName: z.string(),
   academicYear: z.string(),
   productNames: z.array(z.string()),
+  semesters: z.array(z.string()).default([]),
 });
 export type CourseCatalogEntry = z.infer<typeof courseCatalogEntrySchema>;
 
@@ -90,6 +91,7 @@ export const blastRecipientResultSchema = z.object({
   email: z.string(),
   success: z.boolean(),
   error: z.string().optional(),
+  reason: z.string().optional(),
 });
 export type BlastRecipientResult = z.infer<typeof blastRecipientResultSchema>;
 

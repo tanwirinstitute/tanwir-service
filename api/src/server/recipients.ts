@@ -1,7 +1,8 @@
 import { getDb } from "@/lib/firebase";
 import { normalizeCourseName, programForCourse } from "@tanwir/shared/coursePrograms";
 import { z } from "zod";
-import { studentRecordSchema, type StudentRecord } from "@tanwir/shared/types/student";
+import { semesterSchema, studentRecordSchema, type Semester, type StudentRecord } from "@tanwir/shared/types/student";
+import { courseSessions, semesterRank } from "@tanwir/shared/courseSessions";
 import { eventRegistrationRecordSchema } from "@tanwir/shared/types/event";
 import { EVENT_REGISTRATIONS_COLLECTION } from "./eventRegistrations";
 import type { Audience, CourseCatalogEntry, EventCatalogEntry, Recipient, SectionCatalogEntry } from "@tanwir/shared/types/email";
@@ -14,8 +15,17 @@ const optionalText = z.string().optional().catch(undefined);
 const courseFieldsSchema = z.object({
   productName: optionalText,
   academicYear: optionalText,
-  semester: optionalText,
+  semester: semesterSchema.optional().catch(undefined),
 });
+
+function sessionSemesters(data: z.output<typeof courseFieldsSchema>): Semester[] {
+  if (!data.semester) return [];
+  return courseSessions(data.productName ?? "", data.semester).map((session) => session.semester);
+}
+
+function sortSemesters(semesters: Iterable<string>): string[] {
+  return Array.from(semesters).sort((a, b) => semesterRank(a) - semesterRank(b));
+}
 
 const eventCatalogFieldsSchema = z.object({
   productId: optionalText,
@@ -38,9 +48,9 @@ function studentName(data: Partial<StudentRecord>): string | null {
 
 export async function getCourseCatalog(): Promise<CourseCatalogEntry[]> {
   const db = getDb();
-  const snapshot = await db.collectionGroup("courses").select("productName", "academicYear").get();
+  const snapshot = await db.collectionGroup("courses").select("productName", "academicYear", "semester").get();
 
-  const byKey = new Map<string, { displayName: string; academicYear: string; productNames: Set<string> }>();
+  const byKey = new Map<string, { displayName: string; academicYear: string; productNames: Set<string>; semesters: Set<string> }>();
   for (const doc of snapshot.docs) {
     const data = courseFieldsSchema.parse(doc.data());
     const rawName = data.productName?.trim();
@@ -50,20 +60,25 @@ export async function getCourseCatalog(): Promise<CourseCatalogEntry[]> {
     const key = `${displayName}__${data.academicYear}`;
     let entry = byKey.get(key);
     if (!entry) {
-      entry = { displayName, academicYear: data.academicYear, productNames: new Set() };
+      entry = { displayName, academicYear: data.academicYear, productNames: new Set(), semesters: new Set() };
       byKey.set(key, entry);
     }
     entry.productNames.add(rawName);
+    for (const semester of sessionSemesters(data)) entry.semesters.add(semester);
   }
 
-  const courseEntries: CourseCatalogEntry[] = Array.from(byKey, ([key, { displayName, academicYear, productNames }]) => ({
+  const courseEntries: CourseCatalogEntry[] = Array.from(byKey, ([key, { displayName, academicYear, productNames, semesters }]) => ({
     key,
     displayName,
     academicYear,
     productNames: Array.from(productNames),
+    semesters: sortSemesters(semesters),
   }));
 
-  const programGroups = new Map<string, { displayName: string; academicYear: string; productNames: Set<string>; memberCourses: number }>();
+  const programGroups = new Map<
+    string,
+    { displayName: string; academicYear: string; productNames: Set<string>; semesters: Set<string>; memberCourses: number }
+  >();
   for (const course of courseEntries) {
     const program = programForCourse(course.displayName);
     if (!program) continue;
@@ -71,20 +86,22 @@ export async function getCourseCatalog(): Promise<CourseCatalogEntry[]> {
     const key = `program:${program}__${course.academicYear}`;
     let group = programGroups.get(key);
     if (!group) {
-      group = { displayName: program, academicYear: course.academicYear, productNames: new Set(), memberCourses: 0 };
+      group = { displayName: program, academicYear: course.academicYear, productNames: new Set(), semesters: new Set(), memberCourses: 0 };
       programGroups.set(key, group);
     }
     group.memberCourses += 1;
     for (const name of course.productNames) group.productNames.add(name);
+    for (const semester of course.semesters) group.semesters.add(semester);
   }
 
   const programEntries: CourseCatalogEntry[] = Array.from(programGroups)
     .filter(([, group]) => group.memberCourses > 1)
-    .map(([key, { displayName, academicYear, productNames }]) => ({
+    .map(([key, { displayName, academicYear, productNames, semesters }]) => ({
       key,
       displayName,
       academicYear,
       productNames: Array.from(productNames),
+      semesters: sortSemesters(semesters),
     }));
 
   return [...programEntries, ...courseEntries].sort((a, b) => {
@@ -98,20 +115,23 @@ export async function getCourseCatalog(): Promise<CourseCatalogEntry[]> {
 
 export async function getSectionCatalog(): Promise<SectionCatalogEntry[]> {
   const db = getDb();
-  const snapshot = await db.collectionGroup("courses").select("academicYear", "semester").get();
+  const snapshot = await db.collectionGroup("courses").select("productName", "academicYear", "semester").get();
 
   const seen = new Set<string>();
   const sections: SectionCatalogEntry[] = [];
   for (const doc of snapshot.docs) {
     const data = courseFieldsSchema.parse(doc.data());
-    if (!data.academicYear || !data.semester) continue;
-    const key = `${data.academicYear}__${data.semester}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    sections.push({ academicYear: data.academicYear, semester: data.semester });
+    const academicYear = data.academicYear;
+    if (!academicYear) continue;
+    for (const semester of sessionSemesters(data)) {
+      const key = `${academicYear}__${semester}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      sections.push({ academicYear, semester });
+    }
   }
 
-  return sections.sort((a, b) => b.academicYear.localeCompare(a.academicYear) || a.semester.localeCompare(b.semester));
+  return sections.sort((a, b) => b.academicYear.localeCompare(a.academicYear) || semesterRank(a.semester) - semesterRank(b.semester));
 }
 
 export async function getEventCatalog(): Promise<EventCatalogEntry[]> {
@@ -184,7 +204,7 @@ export async function resolveRecipients(audience: Audience): Promise<Recipient[]
   for (const doc of snapshot.docs) {
     const data = courseFieldsSchema.parse(doc.data());
     if (audience.academicYear && data.academicYear !== audience.academicYear) continue;
-    if (audience.semester && data.semester !== audience.semester) continue;
+    if (audience.semester && !sessionSemesters(data).some((semester) => semester === audience.semester)) continue;
     if (audience.productNames && audience.productNames.length > 0 && !audience.productNames.includes(data.productName || "")) continue;
 
     const studentRef = doc.ref.parent.parent;

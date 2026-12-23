@@ -6,6 +6,7 @@ import { z } from "zod";
 import { errorMessage } from "@tanwir/shared/errors";
 import { parseBody } from "@tanwir/shared/http";
 import { blastRecipientSchema, type BlastRecipient, type BlastRecipientResult } from "@tanwir/shared/types/email";
+import { isRateLimitedResult } from "@tanwir/shared/emailRateLimit";
 
 const MAX_BATCH_SIZE = 25;
 
@@ -23,6 +24,7 @@ const blastEmailRequestSchema = z.object({
 });
 
 const CONCURRENCY = 3;
+const RATE_LIMIT_SKIPPED = "Not sent: Gmail's per-minute sending limit was reached";
 
 function personalize(template: string, recipient: BlastRecipient): string {
   const name = recipient.name?.trim() || "Student";
@@ -54,7 +56,7 @@ async function sendToRecipient(
     const reason = isGmail ? gmailErrorReason(error) : "exception";
     gmailSendCounter.add(1, { outcome: "failed", reason });
     gmailSendDuration.record(performance.now() - startedAt, { outcome: "failed", reason });
-    return { email: recipient.email, success: false, error: message };
+    return { email: recipient.email, success: false, error: message, reason };
   }
 }
 
@@ -75,10 +77,16 @@ export async function POST(request: NextRequest) {
   }
 
   const results: BlastRecipientResult[] = [];
+  let rateLimited = false;
   for (let i = 0; i < recipients.length; i += CONCURRENCY) {
     const wave = recipients.slice(i, i + CONCURRENCY);
+    if (rateLimited) {
+      results.push(...wave.map((r) => ({ email: r.email, success: false, error: RATE_LIMIT_SKIPPED, reason: "rateLimitExceeded" })));
+      continue;
+    }
     const waveResults = await Promise.all(wave.map((r) => sendToRecipient(r, subject, htmlContent, senderName, senderEmail)));
     results.push(...waveResults);
+    rateLimited = waveResults.some(isRateLimitedResult);
   }
 
   const sent = results.filter((r) => r.success).length;

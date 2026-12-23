@@ -19,6 +19,7 @@ import {
 } from "@tanwir/shared/types/email";
 import { errorMessage } from "@tanwir/shared/errors";
 import { apiRequest } from "@/lib/tanwirApiClient";
+import { GMAIL_RATE_WINDOW_MS, GMAIL_SENDS_PER_MINUTE, isRateLimitedResult } from "@tanwir/shared/emailRateLimit";
 
 const recipientsResponseSchema = z.object({ recipients: z.array(recipientSchema) });
 const emptyResponseSchema = z.object({});
@@ -35,6 +36,12 @@ interface Progress {
   sent: number;
   failed: number;
   failures: BlastRecipientResult[];
+  resumeAt: number | null;
+}
+
+interface QueuedRecipient {
+  recipient: Recipient;
+  attempts: number;
 }
 
 interface Audience {
@@ -46,15 +53,19 @@ interface Audience {
 }
 
 const BATCH_SIZE = 25;
-const PREVIEW_DEBOUNCE_MS = 350;
+const MAX_ATTEMPTS = 3;
 
-function chunk<T>(items: T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    chunks.push(items.slice(i, i + size));
-  }
-  return chunks;
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+function waitForCapacity(sendLog: number[], count: number, now: number): number {
+  const recent = sendLog.filter((t) => t > now - GMAIL_RATE_WINDOW_MS).sort((a, b) => a - b);
+  const excess = recent.length + count - GMAIL_SENDS_PER_MINUTE;
+  if (excess <= 0) return 0;
+  return recent[excess - 1] + GMAIL_RATE_WINDOW_MS - now;
+}
+const PREVIEW_DEBOUNCE_MS = 350;
 
 function groupByAcademicYear<T extends { academicYear: string }>(items: T[]): { academicYear: string; items: T[] }[] {
   const byYear = new Map<string, T[]>();
@@ -107,17 +118,24 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
     audienceType === "all" || (audienceType === "event" ? Boolean(eventId) : Boolean(courseId) || Boolean(sectionKey));
 
   const courseGroups = useMemo(() => groupByAcademicYear(courses), [courses]);
-  const sectionGroups = useMemo(() => groupByAcademicYear(sections), [sections]);
+  const selectedCourse = useMemo(() => courses.find((c) => c.key === courseId), [courses, courseId]);
+  const sectionGroups = useMemo(
+    () =>
+      groupByAcademicYear(
+        selectedCourse
+          ? selectedCourse.semesters.map((semester) => ({ academicYear: selectedCourse.academicYear, semester }))
+          : sections
+      ),
+    [sections, selectedCourse]
+  );
 
   const buildAudience = useCallback((): Audience => {
     if (audienceType === "all") return { type: "all" };
     if (audienceType === "event") return { type: "event", productId: eventId };
-    if (courseId) {
-      const course = courses.find((c) => c.key === courseId);
-      return { type: "course", productNames: course?.productNames, academicYear: course?.academicYear };
-    }
-    const [academicYear, semester] = sectionKey ? sectionKey.split("__") : [undefined, undefined];
-    return { type: "course", academicYear, semester };
+    const [sectionYear, semester] = sectionKey ? sectionKey.split("__") : [undefined, undefined];
+    const course = courses.find((c) => c.key === courseId);
+    if (course) return { type: "course", productNames: course.productNames, academicYear: course.academicYear, semester };
+    return { type: "course", academicYear: sectionYear, semester };
   }, [audienceType, courseId, courses, sectionKey, eventId]);
 
   const audienceLabel = useMemo(() => {
@@ -127,8 +145,8 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
       return event ? `${event.productName} registrants` : "(choose an event)";
     }
     const course = courses.find((c) => c.key === courseId);
-    if (course) return `${courseOptionLabel(course)} — ${course.academicYear}`;
     const [academicYear, semester] = sectionKey ? sectionKey.split("__") : [undefined, undefined];
+    if (course) return `${courseOptionLabel(course)} — ${semester ? `${semester} ` : ""}${course.academicYear}`;
     return academicYear && semester ? `${semester} ${academicYear}` : "(choose a course or term)";
   }, [audienceType, courseId, courses, sectionKey, eventId, events]);
 
@@ -224,23 +242,58 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
     const recipients = previewRecipients ?? [];
     const label = audienceLabel;
     setSendPhase("sending");
-    const batches = chunk(recipients, BATCH_SIZE);
-    const runningProgress: Progress = { total: recipients.length, sent: 0, failed: 0, failures: [] };
+    const runningProgress: Progress = { total: recipients.length, sent: 0, failed: 0, failures: [], resumeAt: null };
     setProgress({ ...runningProgress });
 
-    for (const batch of batches) {
+    const queue: QueuedRecipient[] = recipients.map((recipient) => ({ recipient, attempts: 0 }));
+    const sendLog: number[] = [];
+    let cooldownUntil = 0;
+
+    const pause = async (until: number) => {
+      runningProgress.resumeAt = until;
+      setProgress({ ...runningProgress });
+      await sleep(until - Date.now());
+      runningProgress.resumeAt = null;
+      setProgress({ ...runningProgress });
+    };
+
+    while (queue.length > 0) {
+      const batch = queue.splice(0, BATCH_SIZE);
+      const now = Date.now();
+      const resumeAt = Math.max(cooldownUntil, now + waitForCapacity(sendLog, batch.length, now));
+      if (resumeAt > now) await pause(resumeAt);
+
+      const byEmail = new Map(batch.map((item) => [item.recipient.email, item]));
       try {
         const data = await apiRequest("/api/email/send-blast", blastBatchResultSchema, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ subject, bodyHtml, recipients: batch }),
+          body: JSON.stringify({ subject, bodyHtml, recipients: batch.map((item) => item.recipient) }),
         });
-        runningProgress.sent += data.sent;
-        runningProgress.failed += data.failed;
-        runningProgress.failures.push(...data.results.filter((r) => !r.success));
+        const finishedAt = Date.now();
+        sendLog.push(...batch.map(() => finishedAt));
+        const retry: QueuedRecipient[] = [];
+        for (const result of data.results) {
+          const item = byEmail.get(result.email);
+          if (result.success) {
+            runningProgress.sent += 1;
+          } else if (item && isRateLimitedResult(result) && item.attempts + 1 < MAX_ATTEMPTS) {
+            retry.push({ recipient: item.recipient, attempts: item.attempts + 1 });
+          } else {
+            runningProgress.failed += 1;
+            runningProgress.failures.push(result);
+          }
+        }
+        if (retry.length > 0) {
+          cooldownUntil = finishedAt + GMAIL_RATE_WINDOW_MS;
+          queue.unshift(...retry);
+        }
       } catch (err) {
+        sendLog.push(...batch.map(() => Date.now()));
         runningProgress.failed += batch.length;
-        runningProgress.failures.push(...batch.map((r) => ({ email: r.email, success: false, error: errorMessage(err) })));
+        runningProgress.failures.push(
+          ...batch.map((item) => ({ email: item.recipient.email, success: false, error: errorMessage(err) }))
+        );
       }
       setProgress({ ...runningProgress });
     }
@@ -249,6 +302,13 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
     setHistorySaved(recorded);
     setSendPhase("done");
   }, [previewRecipients, audienceLabel, subject, bodyHtml, recordHistory]);
+
+  useEffect(() => {
+    if (sendPhase !== "sending") return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [sendPhase]);
 
   const startOver = useCallback(() => {
     setSendPhase("idle");
@@ -385,8 +445,13 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
                     id="ec-course"
                     value={courseId}
                     onChange={(e) => {
+                      const next = courses.find((c) => c.key === e.target.value);
                       setCourseId(e.target.value);
-                      if (e.target.value) setSectionKey("");
+                      setSectionKey((current) => {
+                        if (!next || !current) return current;
+                        const [year, semester] = current.split("__");
+                        return year === next.academicYear && next.semesters.includes(semester) ? current : "";
+                      });
                     }}
                   >
                     <option value="">All courses</option>
@@ -409,13 +474,9 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
                   <select
                     id="ec-section"
                     value={sectionKey}
-                    disabled={Boolean(courseId)}
-                    onChange={(e) => {
-                      setSectionKey(e.target.value);
-                      if (e.target.value) setCourseId("");
-                    }}
+                    onChange={(e) => setSectionKey(e.target.value)}
                   >
-                    <option value="">All terms</option>
+                    <option value="">{selectedCourse ? "All terms of this course" : "All terms"}</option>
                     {sectionGroups.map((group) => (
                       <optgroup key={group.academicYear} label={group.academicYear}>
                         {group.items.map((s) => (
@@ -426,7 +487,10 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
                       </optgroup>
                     ))}
                   </select>
-                  <p className="ec-hint">Pick a course (a specific year) or a term (any course, that semester) — picking one clears the other.</p>
+                  <p className="ec-hint">
+                    Pick a course, a term, or both (for example Foundations Year 1, Fall). Full-year registrations count in both Fall and
+                    Spring, the same as on the Registrations page.
+                  </p>
                 </div>
               </>
             )}
@@ -545,9 +609,21 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
               {progress.sent + progress.failed} of {progress.total} processed ({progress.sent} sent
               {progress.failed > 0 ? `, ${progress.failed} failed` : ""})
             </p>
+            {progress.resumeAt !== null && <ResumeCountdown resumeAt={progress.resumeAt} />}
+            <p className="ec-hint">Gmail allows about {GMAIL_SENDS_PER_MINUTE} emails a minute, so large sends pause between batches. Keep this tab open.</p>
           </div>
         </div>
       )}
     </main>
   );
+}
+
+function ResumeCountdown({ resumeAt }: { resumeAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.ceil((resumeAt - now) / 1000));
+  return <p className="ec-hint">Pausing for Gmail&apos;s sending limit. Resuming in {seconds}s…</p>;
 }

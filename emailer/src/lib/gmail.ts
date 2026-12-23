@@ -99,6 +99,18 @@ function buildRawMessage(params: SendGmailEmailParams, from: string): string {
   return Buffer.from(message).toString("base64url");
 }
 
+let cachedClient: { key: string; gmail: ReturnType<typeof google.gmail> } | null = null;
+
+function gmailClient(clientId: string, clientSecret: string, refreshToken: string): ReturnType<typeof google.gmail> {
+  const key = `${clientId}:${refreshToken}`;
+  if (cachedClient?.key === key) return cachedClient.gmail;
+  const auth = new google.auth.OAuth2(clientId, clientSecret);
+  auth.setCredentials({ refresh_token: refreshToken });
+  const gmail = google.gmail({ version: "v1", auth });
+  cachedClient = { key, gmail };
+  return gmail;
+}
+
 export async function sendGmailEmail(params: SendGmailEmailParams): Promise<{ id?: string | null }> {
   const clientId = process.env.GMAIL_CLIENT_ID;
   const clientSecret = process.env.GMAIL_CLIENT_SECRET;
@@ -112,10 +124,7 @@ export async function sendGmailEmail(params: SendGmailEmailParams): Promise<{ id
   const senderEmail = params.senderEmail || process.env.SENDER_EMAIL || "noreply@tanwirinstitute.org";
   const from = `"${senderName}" <${senderEmail}>`;
 
-  const auth = new google.auth.OAuth2(clientId, clientSecret);
-  auth.setCredentials({ refresh_token: refreshToken });
-
-  const gmail = google.gmail({ version: "v1", auth });
+  const gmail = gmailClient(clientId, clientSecret, refreshToken);
   const raw = buildRawMessage(params, from);
 
   try {
