@@ -1,14 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { onAuthStateChanged } from "firebase/auth";
 import { useAdminDataset } from "@/lib/adminDataClient";
+import { useAdminSession } from "@/lib/adminSession";
 import type { FirestoreTimestamp } from "@tanwir/shared/firestore";
 import { isOneOf } from "@tanwir/shared/guards";
-import { getClientAuth } from "@/lib/firebaseClient";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 import SignOutButton from "../SignOutButton";
 import ScholarshipEditDialog from "./ScholarshipEditDialog";
@@ -184,28 +182,12 @@ function computeMatch(s: ScholarshipRecord, reviewMillis: number | null, courses
 }
 
 export default function ScholarshipsClient() {
-  const router = useRouter();
-  const [signedIn, setSignedIn] = useState(false);
+  const { signedIn, signOutAndRedirect } = useAdminSession("/scholarships");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("approved");
   const [zakatFilter, setZakatFilter] = useState<ZakatFilter>("all");
   const [consentFilter, setConsentFilter] = useState<ConsentFilter>("all");
   const [editing, setEditing] = useState<ScholarshipWithId | null>(null);
-
-  const signOutAndRedirect = useCallback(async () => {
-    await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-    router.replace("/login");
-  }, [router]);
-
-  useEffect(() => {
-    return onAuthStateChanged(getClientAuth(), (user) => {
-      if (user) {
-        setSignedIn(true);
-      } else {
-        router.replace("/login?next=/scholarships");
-      }
-    });
-  }, [router]);
 
   const scholarshipData = useAdminDataset("scholarships", signedIn);
   const courseData = useAdminDataset("courses", signedIn);
@@ -213,9 +195,6 @@ export default function ScholarshipsClient() {
   const dataError = scholarshipData.error ?? courseData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;
-  useEffect(() => {
-    if (sessionLost) void signOutAndRedirect();
-  }, [sessionLost, signOutAndRedirect]);
 
   const scholarships = useMemo(
     () => new Map<string, ScholarshipRecord>((scholarshipData.rows ?? []).map(({ id, ...s }) => [id, s as ScholarshipRecord])),

@@ -1,12 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { onAuthStateChanged } from "firebase/auth";
 import { useAdminDataset } from "@/lib/adminDataClient";
-import { getClientAuth } from "@/lib/firebaseClient";
+import { useAdminSession } from "@/lib/adminSession";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  IconUsers,
+  SearchInput,
+  Select,
+  StatCard,
+  StatGrid,
+  Table,
+  TableCard,
+  type IconProps,
+} from "@/components/ui";
 import SignOutButton from "../SignOutButton";
 import { downloadBlob } from "../dashboard/exportAttendance";
 import type { EventRegistrationRecord } from "@tanwir/shared/types/event";
@@ -40,28 +52,6 @@ function csvCell(value: string | number | null): string {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-type IconProps = { className?: string };
-
-function IconSearch({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <line x1="21" y1="21" x2="16.2" y2="16.2" />
-    </svg>
-  );
-}
-
-function IconUsers({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="9" cy="8" r="3.25" />
-      <path d="M3.5 19c0-3 2.5-5.25 5.5-5.25S14.5 16 14.5 19" />
-      <circle cx="17.25" cy="9.5" r="2.4" />
-      <path d="M15.6 14.3c2.1.5 3.9 2.2 3.9 4.7" />
-    </svg>
-  );
-}
-
 function IconTicket({ className }: IconProps) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -79,37 +69,6 @@ function IconCalendar({ className }: IconProps) {
       <line x1="8" y1="3" x2="8" y2="7" />
       <line x1="16" y1="3" x2="16" y2="7" />
     </svg>
-  );
-}
-
-function IconInbox({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 12h4l2 3h4l2-3h4" />
-      <path d="M5.5 5h13L21 12v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6z" />
-    </svg>
-  );
-}
-
-function IconAlertTriangle({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 4.5l9 15.5H3z" />
-      <line x1="12" y1="10" x2="12" y2="14.5" />
-      <circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function StatCard({ icon, label, value }: { icon: React.ReactNode; label: string; value: string | number }) {
-  return (
-    <div className="stat-card">
-      <span className="stat-icon">{icon}</span>
-      <span className="stat-body">
-        <span className="stat-value">{value}</span>
-        <span className="stat-label">{label}</span>
-      </span>
-    </div>
   );
 }
 
@@ -141,34 +100,15 @@ function EventsSkeleton() {
 }
 
 export default function EventsClient() {
-  const router = useRouter();
-  const [signedIn, setSignedIn] = useState(false);
+  const { signedIn, signOutAndRedirect } = useAdminSession("/events");
   const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-
-  const signOutAndRedirect = useCallback(async () => {
-    await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-    router.replace("/login");
-  }, [router]);
-
-  useEffect(() => {
-    return onAuthStateChanged(getClientAuth(), (user) => {
-      if (user) {
-        setSignedIn(true);
-      } else {
-        router.replace("/login?next=/events");
-      }
-    });
-  }, [router]);
 
   const registrationsData = useAdminDataset("eventRegistrations", signedIn);
 
   const dataError = registrationsData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;
-  useEffect(() => {
-    if (sessionLost) void signOutAndRedirect();
-  }, [sessionLost, signOutAndRedirect]);
 
   const registrations = useMemo(
     () => new Map<string, EventRegistrationRecord>((registrationsData.rows ?? []).map(({ id, ...row }) => [id, row as EventRegistrationRecord])),
@@ -241,14 +181,16 @@ export default function EventsClient() {
     return (
       <main className="dashboard-shell">
         <Image src="/logo.webp" alt="Tanwir Institute" width={37} height={40} className="brand-logo skel-logo" priority />
-        <div className="state-card state-card-error">
-          <IconAlertTriangle className="state-icon" />
-          <h2>Couldn&apos;t load event registrations</h2>
-          <p>{authError}</p>
-          <button type="button" className="login-btn" style={{ marginTop: "1rem" }} onClick={signOutAndRedirect}>
-            Back to sign in
-          </button>
-        </div>
+        <ErrorState
+          title="Couldn't load event registrations"
+          action={
+            <Button block onClick={signOutAndRedirect}>
+              Back to sign in
+            </Button>
+          }
+        >
+          {authError}
+        </ErrorState>
       </main>
     );
   }
@@ -268,21 +210,19 @@ export default function EventsClient() {
           </div>
         </Link>
         <div className="dashboard-header-actions">
-          <button
-            type="button"
-            className="ec-btn"
+          <Button
             onClick={handleExport}
             disabled={rows.length === 0}
             title="Exports the registrants currently shown below as a CSV"
           >
             Export CSV
-          </button>
+          </Button>
           <SignOutButton />
         </div>
       </header>
 
       {activeEvent && (
-        <div className="stat-grid">
+        <StatGrid>
           <StatCard icon={<IconTicket className="stat-icon-svg" />} label="Registrations" value={activeEvent.registrations.length} />
           <StatCard icon={<IconUsers className="stat-icon-svg" />} label="Total attending" value={totalAttending} />
           <StatCard
@@ -290,33 +230,30 @@ export default function EventsClient() {
             label="Registration opened"
             value={formatDate(activeEvent.firstRegisteredOn)}
           />
-        </div>
+        </StatGrid>
       )}
 
-      <div className="filter-bar">
-        <div className="search-field">
-          <IconSearch className="search-icon" />
-          <input
-            type="text"
-            className="search-input"
-            placeholder="Search by name, email, phone, or order #…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <select value={activeEvent?.key ?? ""} onChange={(event) => setSelectedEvent(event.target.value)} disabled={events.length === 0}>
-          {events.map((event) => (
-            <option key={event.key} value={event.key}>
-              {event.productName} ({event.year}) — {event.registrations.length}
-            </option>
-          ))}
-        </select>
-      </div>
+      <FilterBar>
+        <SearchInput
+          placeholder="Search by name, email, phone, or order #…"
+          value={query}
+          onValueChange={setQuery}
+        />
+        <Select
+          label="Event"
+          value={activeEvent?.key ?? ""}
+          onValueChange={setSelectedEvent}
+          disabled={events.length === 0}
+          options={events.map((event) => ({
+            value: event.key,
+            label: `${event.productName} (${event.year}) — ${event.registrations.length}`,
+          }))}
+        />
+      </FilterBar>
 
-      <div className="table-wrap">
+      <TableCard>
         {rows.length > 0 && (
-          <div className="table-scroll">
-            <table className="crm-table">
+          <Table>
               <thead>
                 <tr>
                   <th>Registrant</th>
@@ -349,22 +286,17 @@ export default function EventsClient() {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+          </Table>
         )}
 
         {rows.length === 0 && (
-          <div className="empty-state">
-            <IconInbox className="empty-icon" />
-            <h2>{events.length === 0 ? "No event registrations yet" : "No registrants match"}</h2>
-            <p>
-              {events.length === 0
-                ? "Registrations appear here once the Squarespace sync picks up orders for products tagged “events”."
-                : "Try adjusting your search."}
-            </p>
-          </div>
+          <EmptyState title={events.length === 0 ? "No event registrations yet" : "No registrants match"}>
+            {events.length === 0
+              ? "Registrations appear here once the Squarespace sync picks up orders for products tagged “events”."
+              : "Try adjusting your search."}
+          </EmptyState>
         )}
-      </div>
+      </TableCard>
     </main>
   );
 }

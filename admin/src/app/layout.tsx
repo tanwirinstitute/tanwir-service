@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { AdminDataProvider } from "@/lib/adminDataClient";
 import "./globals.css";
+import "@/components/ui/ui.css";
 
 const API_URL = (process.env.NEXT_PUBLIC_TANWIR_API_URL || "https://api.tanwir.institute").replace(/\/$/, "");
 

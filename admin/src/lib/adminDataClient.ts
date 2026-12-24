@@ -5,7 +5,6 @@ import {
   createElement,
   useCallback,
   useContext,
-  useEffect,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -15,6 +14,7 @@ import { doc, onSnapshot, Timestamp } from "firebase/firestore";
 import { z } from "zod";
 import { getClientAuth, getClientDb } from "@/lib/firebaseClient";
 import { apiFetch } from "@/lib/tanwirApiClient";
+import { endSession } from "@/lib/adminSession";
 import {
   cacheVersionsSchema,
   isDataset,
@@ -110,6 +110,9 @@ class AdminDataStore {
   private stopListening: (() => void) | null = null;
   private fetchSeq = 0;
   private latestFetch = new Map<Dataset, number>();
+  private watchingAuth = false;
+  private authUid: string | null = null;
+  private endingSession = false;
 
   get<D extends Dataset>(dataset: D): Entry<D> {
     return this.entries[dataset] ?? EMPTY;
@@ -123,6 +126,7 @@ class AdminDataStore {
   }
 
   want(dataset: Dataset): void {
+    this.watchAuth();
     if (this.wanted.has(dataset)) return;
     this.wanted.add(dataset);
     if (this.lastVersions) this.versions.set(dataset, this.lastVersions[dataset] ?? null);
@@ -143,6 +147,7 @@ class AdminDataStore {
     this.wanted.clear();
     this.versions.clear();
     this.latestFetch.clear();
+    this.endingSession = false;
     const datasets = Object.keys(this.entries).filter(isDataset);
     this.entries = {};
     for (const dataset of datasets) this.notify(dataset);
@@ -151,6 +156,27 @@ class AdminDataStore {
   private set<D extends Dataset>(dataset: D, entry: Entry<D>): void {
     this.entries = { ...this.entries, [dataset]: entry };
     this.notify(dataset);
+    if (entry.error?.status === 401 || entry.error?.status === 403) this.endSession();
+  }
+
+  // Lives for the app's lifetime (the store is created once in the root layout).
+  private watchAuth(): void {
+    if (this.watchingAuth) return;
+    this.watchingAuth = true;
+    this.authUid = getClientAuth().currentUser?.uid ?? null;
+    onAuthStateChanged(getClientAuth(), (user) => {
+      const uid = user?.uid ?? null;
+      if (uid !== this.authUid && this.authUid !== null) this.reset();
+      this.authUid = uid;
+    });
+  }
+
+  // The server rejected our session: sign out everywhere. useAdminSession then sees
+  // no user and redirects to /login.
+  private endSession(): void {
+    if (this.endingSession) return;
+    this.endingSession = true;
+    void endSession();
   }
 
   private notify(dataset: Dataset): void {
@@ -199,15 +225,6 @@ const AdminDataContext = createContext<AdminDataStore | null>(null);
 
 export function AdminDataProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => new AdminDataStore());
-
-  useEffect(() => {
-    let uid: string | null = null;
-    return onAuthStateChanged(getClientAuth(), (user) => {
-      if (user?.uid !== uid && uid !== null) store.reset();
-      uid = user?.uid ?? null;
-    });
-  }, [store]);
-
   return createElement(AdminDataContext.Provider, { value: store }, children);
 }
 
@@ -215,12 +232,15 @@ export function useAdminDataset<D extends Dataset>(dataset: D, enabled: boolean)
   const store = useContext(AdminDataContext);
   if (!store) throw new Error("useAdminDataset needs <AdminDataProvider> (root layout)");
 
-  useEffect(() => {
-    if (enabled) store.want(dataset);
-  }, [store, dataset, enabled]);
-
   const entry = useSyncExternalStore(
-    useCallback((onChange: () => void) => store.subscribe(dataset, onChange), [store, dataset]),
+    useCallback(
+      (onChange: () => void) => {
+        const unsubscribe = store.subscribe(dataset, onChange);
+        if (enabled) store.want(dataset);
+        return unsubscribe;
+      },
+      [store, dataset, enabled]
+    ),
     () => store.get(dataset),
     () => EMPTY
   );

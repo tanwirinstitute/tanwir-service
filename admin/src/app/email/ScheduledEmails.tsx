@@ -1,14 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { z } from "zod";
-import { errorMessage, type Thrown } from "@tanwir/shared/errors";
+import { errorMessage } from "@tanwir/shared/errors";
 import { scheduledEmailSchema, type ScheduledEmail } from "@tanwir/shared/types/scheduledEmail";
 import { apiRequest } from "@/lib/tanwirApiClient";
+import { createListStore, useListStore } from "@/lib/listStore";
 
 const listResponseSchema = z.object({ scheduled: z.array(scheduledEmailSchema) });
 const emptyResponseSchema = z.object({});
 const SENDING_POLL_MS = 20_000;
+
+const scheduledStore = createListStore(
+  async () => (await apiRequest("/api/email/scheduled", listResponseSchema)).scheduled,
+  {
+    pollWhile: (scheduled) => scheduled.some((email) => email.status === "sending"),
+    pollMs: SENDING_POLL_MS,
+  }
+);
 
 function formatSendAt(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
@@ -31,54 +40,25 @@ function statusText(email: ScheduledEmail): string {
 }
 
 export default function ScheduledEmails({ refreshKey }: { refreshKey: number }) {
-  const [scheduled, setScheduled] = useState<ScheduledEmail[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data: scheduled, loading, error: loadError } = useListStore(scheduledStore, refreshKey);
   const [cancelling, setCancelling] = useState<string | null>(null);
-
-  const [reloadTick, setReloadTick] = useState(0);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const error = cancelError ?? loadError;
 
   const load = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    setReloadTick((tick) => tick + 1);
+    setCancelError(null);
+    void scheduledStore.reload();
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    apiRequest("/api/email/scheduled", listResponseSchema)
-      .then((data) => {
-        if (cancelled) return;
-        setScheduled(data.scheduled);
-        setError(null);
-      })
-      .catch((err: Thrown) => {
-        if (!cancelled) setError(errorMessage(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshKey, reloadTick]);
-
-  const anySending = scheduled?.some((email) => email.status === "sending") ?? false;
-  useEffect(() => {
-    if (!anySending) return;
-    const timer = setInterval(() => setReloadTick((tick) => tick + 1), SENDING_POLL_MS);
-    return () => clearInterval(timer);
-  }, [anySending]);
 
   const cancel = useCallback(
     async (email: ScheduledEmail) => {
       setCancelling(email.id);
-      setError(null);
+      setCancelError(null);
       try {
         await apiRequest(`/api/email/scheduled/${encodeURIComponent(email.id)}`, emptyResponseSchema, { method: "DELETE" });
         load();
       } catch (err) {
-        setError(errorMessage(err));
+        setCancelError(errorMessage(err));
       } finally {
         setCancelling(null);
       }

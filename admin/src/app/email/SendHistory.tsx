@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { z } from "zod";
 import { emailSendSummarySchema, type EmailSendSummary } from "@tanwir/shared/types/email";
 import { errorMessage } from "@tanwir/shared/errors";
 import { apiRequest } from "@/lib/tanwirApiClient";
+import { createListStore, useListStore } from "@/lib/listStore";
 
 type SendSummary = EmailSendSummary;
 
@@ -18,6 +19,9 @@ const retryResultSchema = z.object({
 });
 type RetryResult = z.infer<typeof retryResultSchema>;
 
+const historyStore = createListStore(async () => (await apiRequest("/api/email/history", historyResponseSchema)).sends);
+const load = () => historyStore.reload({ clearDataOnError: true });
+
 function formatWhen(iso: string | null): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleString(undefined, {
@@ -30,52 +34,13 @@ function formatWhen(iso: string | null): string {
 }
 
 export default function SendHistory({ refreshKey }: { refreshKey: number }) {
-  const [sends, setSends] = useState<SendSummary[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data: sends, loading, error } = useListStore<SendSummary[]>(historyStore, refreshKey);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const [retryTarget, setRetryTarget] = useState<SendSummary | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [retryResult, setRetryResult] = useState<RetryResult | null>(null);
-
-  const fetchSends = useCallback(async (): Promise<SendSummary[]> => {
-    const data = await apiRequest("/api/email/history", historyResponseSchema);
-    return data.sends;
-  }, []);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setSends(await fetchSends());
-    } catch (err) {
-      setError(errorMessage(err));
-      setSends(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchSends]);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchSends()
-      .then((rows) => {
-        if (cancelled) return;
-        setSends(rows);
-        setError(null);
-      })
-      .catch((err: Error) => {
-        if (!cancelled) setError(err.message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchSends, refreshKey]);
 
   const runRetry = useCallback(async () => {
     if (!retryTarget) return;
@@ -94,7 +59,7 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
     } finally {
       setRetrying(false);
     }
-  }, [retryTarget, load]);
+  }, [retryTarget]);
 
   const closeRetry = useCallback(() => {
     setRetryTarget(null);

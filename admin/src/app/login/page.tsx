@@ -1,11 +1,12 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
 import { faro } from "@grafana/faro-web-sdk";
 import { getClientAuth } from "@/lib/firebaseClient";
+import { useAuthUser } from "@/lib/adminSession";
 import { z } from "zod";
 import { errorMessage } from "@tanwir/shared/errors";
 
@@ -22,20 +23,7 @@ function LoginForm() {
   const next = safeNext(useSearchParams().get("next"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    getClientAuth()
-      .authStateReady()
-      .catch(() => {})
-      .then(() => {
-        if (!cancelled) setAuthReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const authReady = useAuthUser() !== undefined;
 
   async function signIn() {
     setBusy(true);

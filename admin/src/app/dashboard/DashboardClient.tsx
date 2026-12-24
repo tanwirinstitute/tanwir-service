@@ -1,12 +1,10 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { onAuthStateChanged, signOut } from "firebase/auth";
-import { getClientAuth } from "@/lib/firebaseClient";
 import { updatePickup, useAdminDataset } from "@/lib/adminDataClient";
+import { useAdminSession } from "@/lib/adminSession";
 import SignOutButton from "../SignOutButton";
 import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, isAcademicYearAtOrAfter } from "@tanwir/shared/academicTerm";
 import { courseGroupName } from "@tanwir/shared/coursePrograms";
@@ -243,8 +241,7 @@ function DashboardSkeleton() {
 }
 
 export default function DashboardClient() {
-  const router = useRouter();
-  const [signedIn, setSignedIn] = useState(false);
+  const { signedIn, signOutAndRedirect } = useAdminSession("/dashboard");
   const [query, setQuery] = useState("");
   const [yearFilter, setYearFilter] = useState<YearFilter>("upcoming");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -255,22 +252,6 @@ export default function DashboardClient() {
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState(false);
 
-  const signOutAndRedirect = useCallback(async () => {
-    await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-    await signOut(getClientAuth()).catch(() => {});
-    router.replace("/login");
-  }, [router]);
-
-  useEffect(() => {
-    return onAuthStateChanged(getClientAuth(), (user) => {
-      if (user) {
-        setSignedIn(true);
-      } else {
-        router.replace("/login?next=/dashboard");
-      }
-    });
-  }, [router]);
-
   const studentData = useAdminDataset("students", signedIn);
   const courseData = useAdminDataset("courses", signedIn);
   const { upsertRow: upsertCourse } = courseData;
@@ -278,9 +259,6 @@ export default function DashboardClient() {
   const dataError = studentData.error ?? courseData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;
-  useEffect(() => {
-    if (sessionLost) void signOutAndRedirect();
-  }, [sessionLost, signOutAndRedirect]);
 
   const students = useMemo(
     () => new Map<string, StudentRecord>((studentData.rows ?? []).map(({ id, ...student }) => [id, student])),

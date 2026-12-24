@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import SignOutButton from "../SignOutButton";
@@ -9,8 +9,9 @@ import QrDesignEditor, { resolveQrLogo } from "./QrDesignEditor";
 import { DEFAULT_QR_DESIGN, type QrDesign } from "@tanwir/shared/qrDesign";
 import { qrLinkRecordSchema, type QrLinkRecord } from "@tanwir/shared/types/qr";
 import { z } from "zod";
-import { errorMessage, type Thrown } from "@tanwir/shared/errors";
+import { errorMessage } from "@tanwir/shared/errors";
 import { apiRequest } from "@/lib/tanwirApiClient";
+import { createMountedResource } from "@/lib/mountedResource";
 
 type IconProps = { className?: string };
 
@@ -112,6 +113,21 @@ function shortUrl(slug: string): string {
 }
 
 const noopSubscribe = () => () => {};
+
+const linksResource = createMountedResource(async () => (await callApi("/api/qr-codes")).links ?? []);
+
+const logoResource = createMountedResource(async () => {
+  const res = await fetch("/logo.webp");
+  if (!res.ok) throw new Error("logo fetch failed");
+  const blob = await res.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("logo read failed"));
+    reader.onerror = () => reject(new Error("logo read failed"));
+    reader.readAsDataURL(blob);
+  });
+});
 
 function QrPreview({
   url,
@@ -332,9 +348,18 @@ function QrLinkCard({
 }
 
 export default function QrConsoleClient() {
-  const [links, setLinks] = useState<QrLinkRecord[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [tanwirLogo, setTanwirLogo] = useState<string | null>(null);
+  const linksState = useSyncExternalStore(
+    linksResource.subscribe,
+    linksResource.getSnapshot,
+    linksResource.getServerSnapshot
+  );
+  const links = linksState.data;
+  const loadError = linksState.error ? errorMessage(linksState.error.value) : null;
+  const tanwirLogo = useSyncExternalStore(
+    logoResource.subscribe,
+    logoResource.getSnapshot,
+    logoResource.getServerSnapshot
+  ).data;
 
   const [label, setLabel] = useState("");
   const [targetUrl, setTargetUrl] = useState("");
@@ -347,35 +372,6 @@ export default function QrConsoleClient() {
   );
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-
-  useEffect(() => {
-    callApi("/api/qr-codes")
-      .then((body) => setLinks(body.links ?? []))
-      .catch((err: Thrown) => setLoadError(errorMessage(err)));
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/logo.webp")
-      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("logo fetch failed"))))
-      .then(
-        (blob) =>
-          new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () =>
-              typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("logo read failed"));
-            reader.onerror = () => reject(new Error("logo read failed"));
-            reader.readAsDataURL(blob);
-          })
-      )
-      .then((uri) => {
-        if (!cancelled) setTanwirLogo(uri);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   async function createLink(event: React.FormEvent) {
     event.preventDefault();
@@ -393,7 +389,7 @@ export default function QrConsoleClient() {
         }),
       });
       const created = body.link;
-      if (created) setLinks((prev) => [created, ...(prev ?? [])]);
+      if (created) linksResource.update((prev) => [created, ...(prev ?? [])]);
       setLabel("");
       setTargetUrl("");
       setCustomSlug("");
@@ -499,8 +495,8 @@ export default function QrConsoleClient() {
                 key={link.slug}
                 link={link}
                 tanwirLogo={tanwirLogo}
-                onUpdated={(updated) => setLinks((prev) => (prev ?? []).map((l) => (l.slug === updated.slug ? updated : l)))}
-                onDeleted={(slug) => setLinks((prev) => (prev ?? []).filter((l) => l.slug !== slug))}
+                onUpdated={(updated) => linksResource.update((prev) => (prev ?? []).map((l) => (l.slug === updated.slug ? updated : l)))}
+                onDeleted={(slug) => linksResource.update((prev) => (prev ?? []).filter((l) => l.slug !== slug))}
               />
             ))}
         </section>

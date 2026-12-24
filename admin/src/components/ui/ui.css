@@ -1,0 +1,325 @@
+/*
+ * Base UI components. Every control in the app renders through src/components/ui,
+ * so these are the only rules that style buttons, selects, inputs and segmented controls.
+ * Colors come from the tokens in app/globals.css (light + dark).
+ */
+
+/* ---------- Button ---------- */
+
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.ui-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.ui-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ui-btn-md {
+  padding: 0.6rem 1rem;
+  font-size: 0.88rem;
+}
+
+.ui-btn-sm {
+  padding: 0.4rem 0.7rem;
+  font-size: 0.8rem;
+}
+
+.ui-btn-block {
+  display: flex;
+  width: 100%;
+}
+
+.ui-btn-icon {
+  display: inline-flex;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+}
+
+.ui-btn-icon > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ui-btn-icon-only.ui-btn-md {
+  padding: 0.6rem;
+}
+
+.ui-btn-icon-only.ui-btn-sm {
+  padding: 0.4rem;
+}
+
+/* secondary (default) */
+.ui-btn-secondary {
+  color: var(--gray-700);
+  background: var(--surface);
+  border-color: var(--gray-300);
+}
+
+.ui-btn-secondary:hover:not(:disabled) {
+  background: var(--gray-50);
+  border-color: var(--gray-400);
+}
+
+.ui-btn-secondary[aria-pressed="true"] {
+  color: var(--brand-text);
+  background: var(--brand-green-tint);
+  border-color: var(--brand-green-light);
+}
+
+.ui-btn-secondary[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--brand-tint-strong);
+}
+
+/* primary */
+.ui-btn-primary {
+  color: var(--on-brand);
+  background: var(--brand-green);
+  border-color: var(--brand-green);
+}
+
+.ui-btn-primary:hover:not(:disabled) {
+  background: var(--brand-green-light);
+  border-color: var(--brand-green-light);
+}
+
+/* danger */
+.ui-btn-danger {
+  color: var(--danger-text);
+  background: var(--surface);
+  border-color: var(--danger-border);
+}
+
+.ui-btn-danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+/* ghost: no chrome until hovered (toolbars, icon actions) */
+.ui-btn-ghost {
+  color: var(--gray-600);
+  background: transparent;
+}
+
+.ui-btn-ghost:hover:not(:disabled) {
+  color: var(--brand-ink);
+  background: var(--gray-100);
+}
+
+.ui-btn-ghost[aria-pressed="true"] {
+  color: var(--brand-text);
+  background: var(--brand-green-tint);
+}
+
+/* ---------- Field ---------- */
+
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.ui-field-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--gray-500);
+}
+
+.ui-field-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--gray-500);
+}
+
+.filter-bar > .ui-field,
+.filter-bar > .ui-select {
+  flex: 0 1 auto;
+  min-width: 200px;
+  max-width: 360px;
+}
+
+/* ---------- Input / Select shared surface ---------- */
+
+.ui-input,
+.ui-select select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.6rem 0.8rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius-md);
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.ui-input:focus,
+.ui-select select:focus {
+  border-color: var(--brand-green);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.ui-input:disabled,
+.ui-select select:disabled {
+  color: var(--gray-400);
+  background: var(--gray-100);
+  cursor: not-allowed;
+}
+
+.ui-input::placeholder {
+  color: var(--gray-400);
+}
+
+/* ---------- Select ---------- */
+
+.ui-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ui-select select {
+  appearance: none;
+  padding-right: 2.2rem;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.ui-select-chevron {
+  position: absolute;
+  right: 0.75rem;
+  width: 1rem;
+  height: 1rem;
+  color: var(--gray-400);
+  pointer-events: none;
+}
+
+/* ---------- Search ---------- */
+
+.ui-search {
+  position: relative;
+  flex: 1 1 260px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ui-search .ui-input {
+  padding-left: 2.25rem;
+}
+
+.ui-search .ui-input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.ui-search-icon {
+  position: absolute;
+  left: 0.75rem;
+  width: 1rem;
+  height: 1rem;
+  color: var(--gray-400);
+  pointer-events: none;
+}
+
+/* ---------- Segmented control ---------- */
+
+.ui-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  background: var(--gray-100);
+  border-radius: var(--radius-md);
+  flex: 0 0 auto;
+}
+
+.ui-segmented-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--gray-600);
+  border-radius: calc(var(--radius-md) - 2px);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.ui-segmented-btn:hover {
+  color: var(--brand-ink);
+}
+
+.ui-segmented-btn.active {
+  background: var(--surface);
+  color: var(--brand-ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.ui-segmented-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+/* ---------- States ---------- */
+
+.state-card-action {
+  margin-top: 1rem;
+}
+
+/* iOS zooms into inputs under 16px */
+@media (max-width: 860px) {
+  .ui-input,
+  .ui-select select {
+    font-size: 16px;
+  }
+}
+
+/* matches the filter-bar stacking breakpoint in globals.css */
+@media (max-width: 700px) {
+  .ui-search {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .filter-bar > .ui-field,
+  .filter-bar > .ui-select {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: none;
+  }
+
+  .ui-segmented {
+    width: 100%;
+  }
+
+  .ui-segmented-btn {
+    flex: 1;
+  }
+}

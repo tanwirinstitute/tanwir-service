@@ -1,13 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { onAuthStateChanged } from "firebase/auth";
 import { Timestamp } from "firebase/firestore";
 import { useAdminDataset } from "@/lib/adminDataClient";
-import { getClientAuth } from "@/lib/firebaseClient";
+import { useAdminSession } from "@/lib/adminSession";
 import SignOutButton from "../SignOutButton";
 import type { ContactRecord, ContactSource } from "@tanwir/shared/types/contact";
 
@@ -147,34 +145,15 @@ function ContactsSkeleton() {
 }
 
 export default function ContactsClient() {
-  const router = useRouter();
-  const [signedIn, setSignedIn] = useState(false);
+  const { signedIn, signOutAndRedirect } = useAdminSession("/contacts");
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-
-  const signOutAndRedirect = useCallback(async () => {
-    await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-    router.replace("/login");
-  }, [router]);
-
-  useEffect(() => {
-    return onAuthStateChanged(getClientAuth(), (user) => {
-      if (user) {
-        setSignedIn(true);
-      } else {
-        router.replace("/login?next=/contacts");
-      }
-    });
-  }, [router]);
 
   const contactsData = useAdminDataset("contacts", signedIn);
 
   const dataError = contactsData.error;
   const sessionLost = dataError?.status === 401 || dataError?.status === 403;
   const authError = dataError && !sessionLost ? dataError.message : null;
-  useEffect(() => {
-    if (sessionLost) void signOutAndRedirect();
-  }, [sessionLost, signOutAndRedirect]);
 
   const contacts = useMemo(
     () => new Map<string, ContactRecord>((contactsData.rows ?? []).map(({ id, ...row }) => [id, row as ContactRecord])),
