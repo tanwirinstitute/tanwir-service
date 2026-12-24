@@ -20,7 +20,9 @@ const courseFieldsSchema = z.object({
 
 function sessionSemesters(data: z.output<typeof courseFieldsSchema>): Semester[] {
   if (!data.semester) return [];
-  return courseSessions(data.productName ?? "", data.semester).map((session) => session.semester);
+  const semesters = courseSessions(data.productName ?? "", data.semester).map((session) => session.semester);
+  if (semesters.includes("Full Year")) return ["Fall", "Spring", "Full Year"];
+  return semesters;
 }
 
 function sortSemesters(semesters: Iterable<string>): string[] {

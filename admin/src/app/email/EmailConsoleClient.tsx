@@ -583,7 +583,7 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
                   </select>
                   <p className="ec-hint">
                     Pick a course, a term, or both (for example Foundations Year 1, Fall). Full-year registrations count in both Fall and
-                    Spring, the same as on the Registrations page.
+                    Spring.
                   </p>
                 </div>
               </>
