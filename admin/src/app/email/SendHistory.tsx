@@ -6,6 +6,15 @@ import { emailSendSummarySchema, type EmailSendSummary } from "@tanwir/shared/ty
 import { errorMessage } from "@tanwir/shared/errors";
 import { apiRequest } from "@/lib/tanwirApiClient";
 import { createListStore, useListStore } from "@/lib/listStore";
+import {
+  Alert,
+  Button,
+  EmptyState,
+  ErrorState,
+  Hint,
+  Label,
+  Loading,
+} from "@/components/ui";
 
 type SendSummary = EmailSendSummary;
 
@@ -71,16 +80,27 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
   return (
     <div className="ec-panel ec-history">
       <div className="ec-history-head">
-        <p className="ec-label">Recent sends</p>
-        <button type="button" className="ec-btn ec-btn-sm" onClick={load} disabled={loading}>
+        <Label>Recent sends</Label>
+        <Button size="sm" onClick={load} loading={loading}>
           {loading ? "Refreshing…" : "Refresh"}
-        </button>
+        </Button>
       </div>
 
-      {loading && !sends && <p className="ec-hint">Loading history…</p>}
-      {error && <p className="ec-error">{error}</p>}
+      {loading && !sends && <Loading>Loading history…</Loading>}
+      {error && (
+        <ErrorState
+          title="Couldn't load send history"
+          action={
+            <Button block onClick={load} loading={loading}>
+              Try again
+            </Button>
+          }
+        >
+          {error}
+        </ErrorState>
+      )}
       {!loading && !error && sends && sends.length === 0 && (
-        <p className="ec-hint">No sends yet. Blasts you send from the Compose tab will show up here.</p>
+        <EmptyState title="No sends yet">Blasts you send from the Compose tab will show up here.</EmptyState>
       )}
 
       {sends && sends.length > 0 && (
@@ -111,10 +131,10 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
 
                 {isOpen && (
                   <div className="ec-history-detail">
-                    <p className="ec-hint">
+                    <Hint>
                       {s.sent} of {s.totalRecipients} delivered
                       {s.recipientsTruncated ? " · recipient list was truncated when stored" : ""}.
-                    </p>
+                    </Hint>
 
                     {s.failed > 0 ? (
                       <>
@@ -127,14 +147,14 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
                             </li>
                           ))}
                           {s.failedRecipients.length < s.failed && (
-                            <li className="ec-hint">
+                            <li className="ui-hint">
                               …and {s.failed - s.failedRecipients.length} more not stored individually
                             </li>
                           )}
                         </ul>
-                        <button
-                          type="button"
-                          className="ec-btn ec-btn-primary ec-btn-sm"
+                        <Button
+                          variant="primary"
+                          size="sm"
                           onClick={() => {
                             setRetryResult(null);
                             setRetryError(null);
@@ -143,13 +163,13 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
                           disabled={s.failedRecipients.length === 0}
                         >
                           Retry {s.failedRecipients.length} failed
-                        </button>
+                        </Button>
                         {s.failedRecipients.length === 0 && (
-                          <p className="ec-hint">No stored recipient rows to retry for this send.</p>
+                          <Hint>No stored recipient rows to retry for this send.</Hint>
                         )}
                       </>
                     ) : (
-                      <p className="ec-hint">Every recipient was delivered.</p>
+                      <Hint>Every recipient was delivered.</Hint>
                     )}
                   </div>
                 )}
@@ -170,15 +190,15 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
                   {retryResult.failed > 0 ? `, ${retryResult.failed} still failed` : ""}.
                 </p>
                 {retryResult.failed > 0 && (
-                  <p className="ec-hint">
+                  <Hint>
                     The remaining failures were logged as a new history entry — you can retry those again once Gmail
                     settles.
-                  </p>
+                  </Hint>
                 )}
                 <div className="ec-modal-actions">
-                  <button type="button" className="ec-btn ec-btn-primary" onClick={closeRetry}>
+                  <Button variant="primary" onClick={closeRetry}>
                     Done
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : (
@@ -189,14 +209,14 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
                   the {retryTarget.failedRecipients.length} recipient
                   {retryTarget.failedRecipients.length === 1 ? "" : "s"} this send failed on.
                 </p>
-                {retryError && <p className="ec-error">{retryError}</p>}
+                {retryError && <Alert>{retryError}</Alert>}
                 <div className="ec-modal-actions">
-                  <button type="button" className="ec-btn" onClick={closeRetry} disabled={retrying}>
+                  <Button onClick={closeRetry} disabled={retrying}>
                     Cancel
-                  </button>
-                  <button type="button" className="ec-btn ec-btn-primary" onClick={runRetry} disabled={retrying}>
+                  </Button>
+                  <Button variant="primary" onClick={runRetry} loading={retrying}>
                     {retrying ? "Retrying…" : "Retry now"}
-                  </button>
+                  </Button>
                 </div>
               </>
             )}

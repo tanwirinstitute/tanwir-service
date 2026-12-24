@@ -3,6 +3,23 @@
 import { useCallback, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import {
+  Alert,
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  IconUsers,
+  SearchInput,
+  SegmentedControl,
+  Select,
+  StatCard,
+  StatGrid,
+  Table,
+  TableCard,
+  type IconProps,
+  type Segment,
+} from "@/components/ui";
 import SignOutButton from "../SignOutButton";
 import { downloadBlob } from "../dashboard/exportAttendance";
 import type { LapsedPlan, LapsedPlansReport } from "@tanwir/shared/types/lapsedPlans";
@@ -21,7 +38,7 @@ function daysUntil(iso: string): number {
 
 type StatusFilter = "all" | LapsedPlan["status"];
 
-const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+const STATUS_FILTERS: Segment<StatusFilter>[] = [
   { value: "all", label: "All" },
   { value: "at-risk", label: "At risk" },
   { value: "cancelled", label: "Cancelled" },
@@ -41,28 +58,6 @@ function csvCell(value: string | number | null): string {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-type IconProps = { className?: string };
-
-function IconSearch({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <line x1="21" y1="21" x2="16.2" y2="16.2" />
-    </svg>
-  );
-}
-
-function IconUsers({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="9" cy="8" r="3.25" />
-      <path d="M3.5 19c0-3 2.5-5.25 5.5-5.25S14.5 16 14.5 19" />
-      <circle cx="17.25" cy="9.5" r="2.4" />
-      <path d="M15.6 14.3c2.1.5 3.9 2.2 3.9 4.7" />
-    </svg>
-  );
-}
-
 function IconClock({ className }: IconProps) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -79,37 +74,6 @@ function IconWallet({ className }: IconProps) {
       <path d="M16 12.5h2" />
       <path d="M3 9.5h18" />
     </svg>
-  );
-}
-
-function IconInbox({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 12h4l2 3h4l2-3h4" />
-      <path d="M5.5 5h13L21 12v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6z" />
-    </svg>
-  );
-}
-
-function IconAlertTriangle({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 4.5l9 15.5H3z" />
-      <line x1="12" y1="10" x2="12" y2="14.5" />
-      <circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function StatCard({ icon, label, value }: { icon: React.ReactNode; label: string; value: string | number }) {
-  return (
-    <div className="stat-card">
-      <span className="stat-icon">{icon}</span>
-      <span className="stat-body">
-        <span className="stat-value">{value}</span>
-        <span className="stat-label">{label}</span>
-      </span>
-    </div>
   );
 }
 
@@ -164,11 +128,7 @@ export default function LapsedPlansClient({ report, error }: { report: LapsedPla
     return (
       <main className="dashboard-shell">
         <Image src="/logo.webp" alt="Tanwir Institute" width={37} height={40} className="brand-logo skel-logo" priority />
-        <div className="state-card state-card-error">
-          <IconAlertTriangle className="state-icon" />
-          <h2>Couldn&apos;t load payment plans from Squarespace</h2>
-          <p>{error}</p>
-        </div>
+        <ErrorState title="Couldn't load payment plans from Squarespace">{error}</ErrorState>
       </main>
     );
   }
@@ -186,72 +146,44 @@ export default function LapsedPlansClient({ report, error }: { report: LapsedPla
           </div>
         </Link>
         <div className="dashboard-header-actions">
-          <button
-            type="button"
-            className="ec-btn"
+          <Button
             onClick={handleExport}
             disabled={rows.length === 0}
             title="Exports the students currently shown below as a CSV"
           >
             Export CSV
-          </button>
+          </Button>
           <SignOutButton />
         </div>
       </header>
 
-      <div className="stat-grid">
+      <StatGrid>
         <StatCard icon={<IconClock className="stat-icon-svg" />} label="At risk: reach out" value={atRiskCount} />
         <StatCard icon={<IconUsers className="stat-icon-svg" />} label="Cancelled: fix manually" value={cancelledCount} />
         <StatCard icon={<IconWallet className="stat-icon-svg" />} label="Outstanding" value={formatMoney(outstanding)} />
-      </div>
+      </StatGrid>
 
       {report.productsMissingListPrice.length > 0 && (
-        <div className="state-card">
-          <IconAlertTriangle className="state-icon" />
-          <p>
+        <Alert tone="warning">
             Not checked, because these courses have no list price in <code>coursePricing.ts</code>:{" "}
             {report.productsMissingListPrice.join(", ")}.
-          </p>
-        </div>
+          </Alert>
       )}
 
-      <div className="filter-bar">
-        <div className="search-field">
-          <IconSearch className="search-icon" />
-          <input
-            type="text"
-            className="search-input"
-            placeholder="Search by name, email, or phone…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <div className="segmented" role="group" aria-label="Plan status">
-          {STATUS_FILTERS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={status === option.value ? "segmented-btn active" : "segmented-btn"}
-              onClick={() => setStatus(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <select value={product} onChange={(event) => setProduct(event.target.value)}>
-          <option value="all">All courses</option>
-          {products.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </div>
+      <FilterBar>
+        <SearchInput placeholder="Search by name, email, or phone…" value={query} onValueChange={setQuery} />
+        <SegmentedControl label="Plan status" value={status} options={STATUS_FILTERS} onChange={setStatus} />
+        <Select
+          aria-label="Course"
+          value={product}
+          onValueChange={setProduct}
+          options={[{ value: "all", label: "All courses" }, ...products.map((name) => ({ value: name, label: name }))]}
+        />
+      </FilterBar>
 
-      <div className="table-wrap">
+      <TableCard>
         {rows.length > 0 ? (
-          <div className="table-scroll">
-            <table className="crm-table">
+          <Table>
               <thead>
                 <tr>
                   <th>Status</th>
@@ -306,20 +238,15 @@ export default function LapsedPlansClient({ report, error }: { report: LapsedPla
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+          </Table>
         ) : (
-          <div className="empty-state">
-            <IconInbox className="empty-icon" />
-            <h2>{report.plans.length === 0 ? "No missed payments" : "No students match"}</h2>
-            <p>
-              {report.plans.length === 0
-                ? "Everyone on a payment plan this year is paid up or still paying."
-                : "Try adjusting your search, status, or course filter."}
-            </p>
-          </div>
+          <EmptyState title={report.plans.length === 0 ? "No missed payments" : "No students match"}>
+            {report.plans.length === 0
+              ? "Everyone on a payment plan this year is paid up or still paying."
+              : "Try adjusting your search, status, or course filter."}
+          </EmptyState>
         )}
-      </div>
+      </TableCard>
     </main>
   );
 }

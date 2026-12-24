@@ -5,6 +5,24 @@ import Image from "next/image";
 import Link from "next/link";
 import { updatePickup, useAdminDataset } from "@/lib/adminDataClient";
 import { useAdminSession } from "@/lib/adminSession";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  IconCheck,
+  IconChevronRight,
+  IconUsers,
+  SearchInput,
+  SegmentedControl,
+  Select,
+  StatCard,
+  StatGrid,
+  Table,
+  TableCard,
+  type IconProps,
+  type Segment,
+} from "@/components/ui";
 import SignOutButton from "../SignOutButton";
 import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, isAcademicYearAtOrAfter } from "@tanwir/shared/academicTerm";
 import { courseGroupName } from "@tanwir/shared/coursePrograms";
@@ -22,7 +40,7 @@ type SessionEntry = CourseSessionEntry<CourseWithId>;
 type YearFilter = "upcoming" | "all" | string;
 type StatusFilter = "all" | "needs-pickup" | "picked-up";
 
-const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
+const STATUS_OPTIONS: readonly Segment<StatusFilter>[] = [
   { value: "all", label: "All" },
   { value: "needs-pickup", label: "Needs pickup" },
   { value: "picked-up", label: "Picked up" },
@@ -80,43 +98,6 @@ function initials(student: { firstName: string | null; lastName: string | null; 
   return (combined || student.email[0] || "?").toUpperCase();
 }
 
-type IconProps = { className?: string };
-
-function IconSearch({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <line x1="21" y1="21" x2="16.2" y2="16.2" />
-    </svg>
-  );
-}
-
-function IconChevronRight({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="9 6 15 12 9 18" />
-    </svg>
-  );
-}
-
-function IconCheck({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="5 13 10 18 19 7" />
-    </svg>
-  );
-}
-
-function IconUsers({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="9" cy="8" r="3.25" />
-      <path d="M3.5 19c0-3 2.5-5.25 5.5-5.25S14.5 16 14.5 19" />
-      <circle cx="17.25" cy="9.5" r="2.4" />
-      <path d="M15.6 14.3c2.1.5 3.9 2.2 3.9 4.7" />
-    </svg>
-  );
-}
 
 function IconBookOpen({ className }: IconProps) {
   return (
@@ -143,73 +124,6 @@ function IconCheckCircle({ className }: IconProps) {
       <circle cx="12" cy="12" r="9" />
       <polyline points="8 12.3 10.8 15.3 16 9" />
     </svg>
-  );
-}
-
-function IconInbox({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 12h4l2 3h4l2-3h4" />
-      <path d="M5.5 5h13L21 12v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6z" />
-    </svg>
-  );
-}
-
-function IconAlertTriangle({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 4.5l9 15.5H3z" />
-      <line x1="12" y1="10" x2="12" y2="14.5" />
-      <circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function IconLoader({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      <path d="M12 3a9 9 0 106.36 2.64" />
-    </svg>
-  );
-}
-
-function StatCard({
-  icon,
-  label,
-  value,
-  tone = "default",
-  onClick,
-  active,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: number;
-  tone?: "default" | "warn" | "ok";
-  onClick?: () => void;
-  active?: boolean;
-}) {
-  const className = ["stat-card", `stat-card-${tone}`, onClick ? "stat-card-actionable" : "", active ? "stat-card-active" : ""]
-    .filter(Boolean)
-    .join(" ");
-
-  const content = (
-    <>
-      <span className="stat-icon">{icon}</span>
-      <span className="stat-body">
-        <span className="stat-value">{value}</span>
-        <span className="stat-label">{label}</span>
-      </span>
-    </>
-  );
-
-  if (!onClick) {
-    return <div className={className}>{content}</div>;
-  }
-
-  return (
-    <button type="button" className={className} onClick={onClick} aria-pressed={active}>
-      {content}
-    </button>
   );
 }
 
@@ -395,14 +309,16 @@ export default function DashboardClient() {
     return (
       <main className="dashboard-shell">
         <Image src="/logo.webp" alt="Tanwir Institute" width={37} height={40} className="brand-logo skel-logo" priority />
-        <div className="state-card state-card-error">
-          <IconAlertTriangle className="state-icon" />
-          <h2>Couldn&apos;t load the dashboard</h2>
-          <p>{authError}</p>
-          <button type="button" className="login-btn" style={{ marginTop: "1rem" }} onClick={signOutAndRedirect}>
-            Back to sign in
-          </button>
-        </div>
+        <ErrorState
+          title="Couldn't load the dashboard"
+          action={
+            <Button block onClick={signOutAndRedirect}>
+              Back to sign in
+            </Button>
+          }
+        >
+          {authError}
+        </ErrorState>
       </main>
     );
   }
@@ -424,27 +340,25 @@ export default function DashboardClient() {
           </div>
         </Link>
         <div className="dashboard-header-actions">
-          <button
-            type="button"
-            className="ec-btn"
+          <Button
             onClick={handleExport}
-            disabled={exporting || rows.length === 0}
+            loading={exporting}
+            disabled={rows.length === 0}
             title="Exports the students/courses currently shown below, one attendance tab per course session"
           >
             {exporting ? "Exporting…" : "Export attendance"}
-          </button>
+          </Button>
           <SignOutButton />
         </div>
       </header>
 
-      <div className="stat-grid">
+      <StatGrid>
         <StatCard icon={<IconUsers className="stat-icon-svg" />} label="Students" value={rows.length} />
         <StatCard icon={<IconBookOpen className="stat-icon-svg" />} label="Registrations" value={registrationStats.total} />
         <StatCard
           icon={<IconPackage className="stat-icon-svg" />}
           label="Needs pickup"
           value={registrationStats.needsPickup}
-          tone="warn"
           onClick={() => setStatusFilter(statusFilter === "needs-pickup" ? "all" : "needs-pickup")}
           active={statusFilter === "needs-pickup"}
         />
@@ -452,93 +366,58 @@ export default function DashboardClient() {
           icon={<IconCheckCircle className="stat-icon-svg" />}
           label="Picked up"
           value={registrationStats.pickedUp}
-          tone="ok"
           onClick={() => setStatusFilter(statusFilter === "picked-up" ? "all" : "picked-up")}
           active={statusFilter === "picked-up"}
         />
-      </div>
+      </StatGrid>
 
-      <div className="filter-bar">
-        <div className="search-field">
-          <IconSearch className="search-icon" />
-          <input
-            autoFocus
-            type="text"
-            className="search-input"
-            placeholder="Search by name, email, or phone…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
+      <FilterBar>
+        <SearchInput
+          autoFocus
+          placeholder="Search by name, email, or phone…"
+          value={query}
+          onValueChange={setQuery}
+        />
 
-        <label className="filter-field">
-          <span>Registration</span>
-          <select value={yearFilter} onChange={(event) => setYearFilter(event.target.value)}>
-            <option value="upcoming">{ACTIVE_REGISTRATION_ACADEMIC_YEAR} &amp; later (active)</option>
-            <option value="all">All years</option>
-            {yearOptions.map((year) => (
-              <option key={year} value={year}>
-                {year}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          label="Registration"
+          value={yearFilter}
+          onValueChange={setYearFilter}
+          options={[
+            { value: "upcoming", label: `${ACTIVE_REGISTRATION_ACADEMIC_YEAR} & later (active)` },
+            { value: "all", label: "All years" },
+            ...yearOptions.map((year) => ({ value: year, label: year })),
+          ]}
+        />
 
-        <label className="filter-field">
-          <span>Gender</span>
-          <select value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)}>
-            <option value="all">All</option>
-            {genderOptions.map((gender) => (
-              <option key={gender} value={gender}>
-                {gender}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          label="Gender"
+          value={genderFilter}
+          onValueChange={setGenderFilter}
+          options={[{ value: "all", label: "All" }, ...genderOptions.map((gender) => ({ value: gender, label: gender }))]}
+        />
 
-        <label className="filter-field">
-          <span>Course</span>
-          <select value={courseFilter} onChange={(event) => setCourseFilter(event.target.value)}>
-            <option value="all">All courses</option>
-            {courseNameOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          label="Course"
+          value={courseFilter}
+          onValueChange={setCourseFilter}
+          options={[{ value: "all", label: "All courses" }, ...courseNameOptions.map((name) => ({ value: name, label: name }))]}
+        />
 
-        <div className="segmented" role="group" aria-label="Materials status">
-          {STATUS_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={statusFilter === option.value ? "segmented-btn active" : "segmented-btn"}
-              aria-pressed={statusFilter === option.value}
-              onClick={() => setStatusFilter(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl label="Materials status" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
 
-        <div className="segmented" role="group" aria-label="Session">
-          <button
-            type="button"
-            className={springOnly ? "segmented-btn active" : "segmented-btn"}
-            aria-pressed={springOnly}
-            onClick={() => setSpringOnly((on) => !on)}
-            title="Show students registered for Spring only: anyone with a Fall registration (including Full Year) is hidden"
-          >
-            Spring only
-          </button>
-        </div>
-      </div>
+        <Button
+          pressed={springOnly}
+          onClick={() => setSpringOnly((on) => !on)}
+          title="Show students registered for Spring only: anyone with a Fall registration (including Full Year) is hidden"
+        >
+          Spring only
+        </Button>
+      </FilterBar>
 
-      <div className="table-wrap">
+      <TableCard>
         {rows.length > 0 && (
-        <div className="table-scroll">
-          <table className="crm-table">
+          <Table>
             <thead>
               <tr>
                 <th className="col-status" aria-label="Status" />
@@ -596,7 +475,7 @@ export default function DashboardClient() {
                     {isExpanded && (
                       <tr className="course-detail-row">
                         <td colSpan={7}>
-                          <table className="course-table">
+                          <Table nested>
                             <thead>
                               <tr>
                                 <th>Course</th>
@@ -636,32 +515,28 @@ export default function DashboardClient() {
                                     <td className="col-detail" data-label="Details">{detail || "—"}</td>
                                     <td className="col-purchased" data-label="Purchased">{formatDate(course.purchasedOn)}</td>
                                     <td className="col-materials" data-label="Materials">
-                                      <button
-                                        type="button"
-                                        className={entry.pickedUp ? "pickup-btn picked-up" : "pickup-btn"}
-                                        disabled={isPending}
+                                      <Button
+                                        size="sm"
+                                        pressed={entry.pickedUp}
+                                        loading={isPending}
+                                        icon={entry.pickedUp ? <IconCheck /> : undefined}
                                         onClick={(event) => {
                                           event.stopPropagation();
                                           togglePickup(student.id, entry);
                                         }}
                                       >
-                                        {isPending ? (
-                                          <IconLoader className="btn-icon spin" />
-                                        ) : entry.pickedUp ? (
-                                          <IconCheck className="btn-icon" />
-                                        ) : null}
                                         {isPending
                                           ? "Saving…"
                                           : entry.pickedUp
                                             ? `Picked up${pickedUpAt ? ` · ${pickedUpAt}` : ""}`
                                             : "Mark picked up"}
-                                      </button>
+                                      </Button>
                                     </td>
                                   </tr>
                                 );
                               })}
                             </tbody>
-                          </table>
+                          </Table>
                         </td>
                       </tr>
                     )}
@@ -669,18 +544,15 @@ export default function DashboardClient() {
                 );
               })}
             </tbody>
-          </table>
-        </div>
+          </Table>
         )}
 
         {rows.length === 0 && (
-          <div className="empty-state">
-            <IconInbox className="empty-icon" />
-            <h2>No registrations match</h2>
-            <p>{filtersActive ? "Try adjusting your search or filters." : "No students have registered yet."}</p>
-          </div>
+          <EmptyState title="No registrations match">
+            {filtersActive ? "Try adjusting your search or filters." : "No students have registered yet."}
+          </EmptyState>
         )}
-      </div>
+      </TableCard>
     </main>
   );
 }

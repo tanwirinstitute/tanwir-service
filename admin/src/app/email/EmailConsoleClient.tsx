@@ -7,6 +7,18 @@ import SignOutButton from "../SignOutButton";
 import RichTextEditor from "./RichTextEditor";
 import SendHistory from "./SendHistory";
 import ScheduledEmails from "./ScheduledEmails";
+import {
+  Alert,
+  Button,
+  Field,
+  Hint,
+  Label,
+  SegmentedControl,
+  Select,
+  Stack,
+  TextInput,
+  type Segment,
+} from "@/components/ui";
 import { z } from "zod";
 import {
   blastBatchResultSchema,
@@ -27,7 +39,6 @@ const recipientsResponseSchema = z.object({ recipients: z.array(recipientSchema)
 const emptyResponseSchema = z.object({});
 
 type ConsoleView = "compose" | "history";
-
 
 type AudienceType = "all" | "course" | "event";
 type SendPhase = "idle" | "confirming" | "sending" | "done" | "scheduled";
@@ -54,6 +65,19 @@ interface Audience {
   semester?: string;
   productId?: string;
 }
+
+const AUDIENCE_OPTIONS: readonly Segment<AudienceType>[] = [
+  { value: "all", label: "All students" },
+  { value: "course", label: "Course / term" },
+  { value: "event", label: "Event" },
+];
+
+const DELIVERY_OPTIONS: readonly Segment<DeliveryMode>[] = [
+  { value: "now", label: "Send now" },
+  { value: "later", label: "Schedule" },
+];
+
+/** Vertical spacing between stacked Fields (the kit's Field carries no outer margin). */
 
 const BATCH_SIZE = 25;
 
@@ -438,17 +462,15 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
           <p>
             &ldquo;{subject}&rdquo; will go to <strong>{audienceLabel}</strong> on <strong>{formatScheduledTime(scheduledFor)}</strong>.
           </p>
-          <p className="ec-hint">
+          <Hint>
             It sends on its own, so you can close this tab. Recipients are picked at send time. You can cancel it from the History tab
             until it starts.
-          </p>
+          </Hint>
           <div className="ec-modal-actions">
-            <button type="button" className="ec-btn" onClick={() => setView("history")}>
-              View scheduled emails
-            </button>
-            <button type="button" className="ec-btn ec-btn-primary" onClick={startOver}>
+            <Button onClick={() => setView("history")}>View scheduled emails</Button>
+            <Button variant="primary" onClick={startOver}>
               Compose another email
-            </button>
+            </Button>
           </div>
         </div>
       ) : sendPhase === "done" && progress ? (
@@ -471,76 +493,51 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
               </ul>
             </div>
           )}
-          <p className="ec-hint">
+          <Hint>
             {historySaved
               ? progress.failed > 0
                 ? "Saved to History — you can retry the failed recipients from there."
                 : "Saved to History."
               : "Heads up: this send couldn't be saved to History, so its failures can't be retried later."}
-          </p>
-          <button type="button" className="ec-btn ec-btn-primary" onClick={startOver}>
+          </Hint>
+          <Button variant="primary" onClick={startOver}>
             Compose another email
-          </button>
+          </Button>
         </div>
       ) : (
         <div className="ec-layout">
-          <div className="ec-panel">
-            <div className="ec-field">
-              <label className="ec-label">Audience</label>
-              <div className="segmented">
-                <button
-                  type="button"
-                  className={audienceType === "all" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setAudienceType("all")}
-                >
-                  All students
-                </button>
-                <button
-                  type="button"
-                  className={audienceType === "course" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setAudienceType("course")}
-                >
-                  Course / term
-                </button>
-                <button
-                  type="button"
-                  className={audienceType === "event" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setAudienceType("event")}
-                >
-                  Event
-                </button>
-              </div>
-            </div>
+          <Stack gap="lg" className="ec-panel">
+            <Stack gap="lg">
+              <Field label="Audience">
+                <SegmentedControl label="Audience" value={audienceType} options={AUDIENCE_OPTIONS} onChange={setAudienceType} />
+              </Field>
 
-            {audienceType === "event" && (
-              <div className="ec-field">
-                <label className="ec-label" htmlFor="ec-event">
-                  Event
-                </label>
-                <select id="ec-event" value={eventId} onChange={(e) => setEventId(e.target.value)}>
-                  <option value="">Choose an event…</option>
-                  {events.map((ev) => (
-                    <option key={ev.productId} value={ev.productId}>
-                      {ev.productName} ({ev.registrations} registrations)
-                    </option>
-                  ))}
-                </select>
-                <p className="ec-hint">Emails everyone who registered, once per email address.</p>
-              </div>
-            )}
+              {audienceType === "event" && (
+                <Field label="Event" htmlFor="ec-event" hint="Emails everyone who registered, once per email address.">
+                  <Select
+                    id="ec-event"
+                    value={eventId}
+                    onValueChange={setEventId}
+                    options={[
+                      { value: "", label: "Choose an event…" },
+                      ...events.map((ev) => ({
+                        value: ev.productId,
+                        label: `${ev.productName} (${ev.registrations} registrations)`,
+                      })),
+                    ]}
+                  />
+                </Field>
+              )}
 
-            {audienceType === "course" && (
-              <>
-                <div className="ec-field">
-                  <label className="ec-label" htmlFor="ec-course">
-                    Course
-                  </label>
-                  <select
+              {audienceType === "course" && (
+                <>
+                  <Select
+                    label="Course"
                     id="ec-course"
                     value={courseId}
-                    onChange={(e) => {
-                      const next = courses.find((c) => c.key === e.target.value);
-                      setCourseId(e.target.value);
+                    onValueChange={(value) => {
+                      const next = courses.find((c) => c.key === value);
+                      setCourseId(value);
                       setSectionKey((current) => {
                         if (!next || !current) return current;
                         const [year, semester] = current.split("__");
@@ -558,85 +555,69 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
                         ))}
                       </optgroup>
                     ))}
-                  </select>
-                </div>
+                  </Select>
 
-                <div className="ec-field">
-                  <label className="ec-label" htmlFor="ec-section">
-                    Term
-                  </label>
-                  <select
-                    id="ec-section"
-                    value={sectionKey}
-                    onChange={(e) => setSectionKey(e.target.value)}
+                  <Field
+                    label="Term"
+                    htmlFor="ec-section"
+                    hint="Pick a course, a term, or both (for example Foundations Year 1, Fall). Full-year registrations count in both Fall and Spring."
                   >
-                    <option value="">{selectedCourse ? "All terms of this course" : "All terms"}</option>
-                    {sectionGroups.map((group) => (
-                      <optgroup key={group.academicYear} label={group.academicYear}>
-                        {group.items.map((s) => (
-                          <option key={`${s.academicYear}__${s.semester}`} value={`${s.academicYear}__${s.semester}`}>
-                            {s.semester}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                  <p className="ec-hint">
-                    Pick a course, a term, or both (for example Foundations Year 1, Fall). Full-year registrations count in both Fall and
-                    Spring.
-                  </p>
-                </div>
-              </>
-            )}
+                    <Select id="ec-section" value={sectionKey} onValueChange={setSectionKey}>
+                      <option value="">{selectedCourse ? "All terms of this course" : "All terms"}</option>
+                      {sectionGroups.map((group) => (
+                        <optgroup key={group.academicYear} label={group.academicYear}>
+                          {group.items.map((s) => (
+                            <option key={`${s.academicYear}__${s.semester}`} value={`${s.academicYear}__${s.semester}`}>
+                              {s.semester}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </Select>
+                  </Field>
+                </>
+              )}
 
-            <div className="ec-field">
-              <label className="ec-label" htmlFor="ec-subject">
-                Subject
-              </label>
-              <input
-                id="ec-subject"
-                className="search-input ec-subject-input"
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Subject line"
-              />
-            </div>
+              <Field label="Subject" htmlFor="ec-subject">
+                <TextInput id="ec-subject" value={subject} onValueChange={setSubject} placeholder="Subject line" />
+              </Field>
 
-            <div className="ec-field">
-              <label className="ec-label">Message</label>
-              <RichTextEditor onChange={setBodyHtml} />
-              <p className="ec-hint">Use the name tag to insert each recipient&apos;s first/last name where you want a personalized greeting.</p>
-            </div>
+              <Field
+                label="Message"
+                hint="Use the name tag to insert each recipient's first/last name where you want a personalized greeting."
+              >
+                <RichTextEditor onChange={setBodyHtml} />
+              </Field>
+            </Stack>
 
-            {error && <p className="ec-error">{error}</p>}
+            {error && <Alert>{error}</Alert>}
 
             <div className="ec-actions">
               <div className="ec-test-action">
-                <button type="button" className="ec-btn" disabled={!canCompose || testStatus === "sending"} onClick={sendTest}>
+                <Button disabled={!canCompose} loading={testStatus === "sending"} onClick={sendTest}>
                   {testStatus === "sending" ? "Sending test…" : "Send test to myself"}
-                </button>
+                </Button>
                 {testStatus === "sent" && <span className="ec-test-status ec-test-ok">Sent to {adminEmail}</span>}
                 {testStatus === "error" && <span className="ec-test-status ec-test-fail">{testError}</span>}
               </div>
 
-              <button
-                type="button"
-                className="ec-btn ec-btn-primary"
-                disabled={!canCompose || !hasAudienceSelection || previewLoading || !previewRecipients || previewRecipients.length === 0}
+              <Button
+                variant="primary"
+                disabled={!canCompose || !hasAudienceSelection || !previewRecipients || previewRecipients.length === 0}
+                loading={previewLoading}
                 onClick={startBlast}
               >
                 {previewLoading ? "Resolving recipients…" : `Send to ${audienceLabel}`}
-              </button>
+              </Button>
             </div>
-          </div>
+          </Stack>
 
           <div className="ec-side">
             <div className="ec-panel ec-recipients">
-              <p className="ec-label">Recipients</p>
-              {!hasAudienceSelection && <p className="ec-hint">Choose an audience to see who this would reach.</p>}
-              {hasAudienceSelection && previewLoading && <p className="ec-hint">Resolving recipients…</p>}
-              {hasAudienceSelection && previewError && <p className="ec-error">{previewError}</p>}
+              <Label>Recipients</Label>
+              {!hasAudienceSelection && <Hint>Choose an audience to see who this would reach.</Hint>}
+              {hasAudienceSelection && previewLoading && <Hint>Resolving recipients…</Hint>}
+              {hasAudienceSelection && previewError && <Alert>{previewError}</Alert>}
               {hasAudienceSelection && !previewLoading && !previewError && previewRecipients && (
                 <>
                   <p className="ec-recipients-count">
@@ -660,7 +641,7 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
             </div>
 
             <div className="ec-panel ec-preview">
-              <p className="ec-label">Preview</p>
+              <Label>Preview</Label>
               <div className="ec-preview-card">
                 <p className="ec-preview-subject">{subject || "(no subject)"}</p>
                 <div className="ec-preview-logo">
@@ -680,46 +661,29 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
             <p>
               Audience: <strong>{audienceLabel}</strong>. This sends a real email to every recipient and can&apos;t be undone.
             </p>
-            <div className="segmented">
-              <button
-                type="button"
-                className={deliveryMode === "now" ? "segmented-btn active" : "segmented-btn"}
-                onClick={() => setDeliveryMode("now")}
-              >
-                Send now
-              </button>
-              <button
-                type="button"
-                className={deliveryMode === "later" ? "segmented-btn active" : "segmented-btn"}
-                onClick={() => setDeliveryMode("later")}
-              >
-                Schedule
-              </button>
-            </div>
-            {deliveryMode === "later" && (
-              <div className="ec-field">
-                <label className="ec-label" htmlFor="ec-schedule-at">
-                  Send on
-                </label>
-                <input
-                  id="ec-schedule-at"
-                  className="search-input"
-                  type="datetime-local"
-                  value={scheduleAt}
-                  min={toLocalInputValue(new Date())}
-                  onChange={(e) => setScheduleAt(e.target.value)}
-                />
-                <p className="ec-hint">
-                  Your local time ({Intl.DateTimeFormat().resolvedOptions().timeZone}). The recipient count may change if more students
-                  register before then.
-                </p>
+            <Stack gap="lg">
+              <div>
+                <SegmentedControl label="Delivery" value={deliveryMode} options={DELIVERY_OPTIONS} onChange={setDeliveryMode} />
               </div>
-            )}
-            {scheduleError && <p className="ec-error">{scheduleError}</p>}
+              {deliveryMode === "later" && (
+                <Field
+                  label="Send on"
+                  htmlFor="ec-schedule-at"
+                  hint={`Your local time (${Intl.DateTimeFormat().resolvedOptions().timeZone}). The recipient count may change if more students register before then.`}
+                >
+                  <TextInput
+                    id="ec-schedule-at"
+                    type="datetime-local"
+                    value={scheduleAt}
+                    min={toLocalInputValue(new Date())}
+                    onValueChange={setScheduleAt}
+                  />
+                </Field>
+              )}
+            </Stack>
+            {scheduleError && <Alert>{scheduleError}</Alert>}
             <div className="ec-modal-actions">
-              <button
-                type="button"
-                className="ec-btn"
+              <Button
                 onClick={() => {
                   setSendPhase("idle");
                   setScheduleError(null);
@@ -727,15 +691,15 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
                 disabled={scheduling}
               >
                 Cancel
-              </button>
+              </Button>
               {deliveryMode === "now" ? (
-                <button type="button" className="ec-btn ec-btn-primary" onClick={confirmBlast}>
+                <Button variant="primary" onClick={confirmBlast}>
                   Send now
-                </button>
+                </Button>
               ) : (
-                <button type="button" className="ec-btn ec-btn-primary" onClick={() => void scheduleBlast()} disabled={scheduling}>
+                <Button variant="primary" onClick={() => void scheduleBlast()} loading={scheduling}>
                   {scheduling ? "Scheduling…" : "Schedule email"}
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -754,7 +718,7 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
               {progress.failed > 0 ? `, ${progress.failed} failed` : ""})
             </p>
             {progress.resumeAt !== null && <ResumeCountdown resumeAt={progress.resumeAt} />}
-            <p className="ec-hint">Gmail allows about {GMAIL_SENDS_PER_MINUTE} emails a minute, so large sends pause between batches. Keep this tab open.</p>
+            <Hint>Gmail allows about {GMAIL_SENDS_PER_MINUTE} emails a minute, so large sends pause between batches. Keep this tab open.</Hint>
           </div>
         </div>
       )}
@@ -769,5 +733,5 @@ function ResumeCountdown({ resumeAt }: { resumeAt: number }) {
     return () => clearInterval(timer);
   }, []);
   const seconds = Math.max(0, Math.ceil((resumeAt - now) / 1000));
-  return <p className="ec-hint">Pausing for Gmail&apos;s sending limit. Resuming in {seconds}s…</p>;
+  return <Hint>Pausing for Gmail&apos;s sending limit. Resuming in {seconds}s…</Hint>;
 }

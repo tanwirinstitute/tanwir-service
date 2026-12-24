@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useId, useMemo, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import SignOutButton from "../SignOutButton";
@@ -12,56 +12,29 @@ import { z } from "zod";
 import { errorMessage } from "@tanwir/shared/errors";
 import { apiRequest } from "@/lib/tanwirApiClient";
 import { createMountedResource } from "@/lib/mountedResource";
+import {
+  Alert,
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  Hint,
+  IconButton,
+  IconCheck,
+  IconCopy,
+  IconDownload,
+  FormStack,
+  IconPencil,
+  IconTrash,
+  Loading,
+  Stack,
+  TextInput,
+  type IconProps,
+} from "@/components/ui";
 
-type IconProps = { className?: string };
 
-function IconCopy({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="9" y="9" width="11" height="11" rx="2" />
-      <path d="M5 15H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 3h9A1.5 1.5 0 0114.5 4.5V5" />
-    </svg>
-  );
-}
 
-function IconCheck({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="5 13 10 18 19 7" />
-    </svg>
-  );
-}
 
-function IconDownload({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 4v11" />
-      <polyline points="7 10.5 12 15.5 17 10.5" />
-      <path d="M4.5 19.5h15" />
-    </svg>
-  );
-}
-
-function IconPencil({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M14.5 5.5l4 4L8 20l-4.7.7L4 16z" />
-      <path d="M12.5 7.5l4 4" />
-    </svg>
-  );
-}
-
-function IconTrash({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4.5 6.5h15" />
-      <path d="M9 6.5V4.75A.75.75 0 019.75 4h4.5a.75.75 0 01.75.75V6.5" />
-      <path d="M6.5 6.5l.8 12.3a1.5 1.5 0 001.5 1.4h6.4a1.5 1.5 0 001.5-1.4l.8-12.3" />
-      <line x1="10" y1="10.5" x2="10" y2="16.5" />
-      <line x1="14" y1="10.5" x2="14" y2="16.5" />
-    </svg>
-  );
-}
 
 function IconScan({ className }: IconProps) {
   return (
@@ -71,14 +44,6 @@ function IconScan({ className }: IconProps) {
       <path d="M20 16v2.5a1.5 1.5 0 01-1.5 1.5H16" />
       <path d="M8 20H5.5A1.5 1.5 0 014 18.5V16" />
       <line x1="4" y1="12" x2="20" y2="12" />
-    </svg>
-  );
-}
-
-function IconLoader({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      <path d="M12 3a9 9 0 106.36 2.64" />
     </svg>
   );
 }
@@ -168,6 +133,7 @@ function QrLinkCard({
   const [copied, setCopied] = useState(false);
 
   const url = shortUrl(link.slug);
+  const fieldId = useId();
 
   const copyLink = useCallback(async () => {
     try {
@@ -231,36 +197,36 @@ function QrLinkCard({
 
       <div className="qr-card-body">
         {editing ? (
-          <>
-            <label className="ec-field qr-field-tight">
-              <span className="ec-label">Label</span>
-              <input className="qr-input" value={label} onChange={(e) => setLabel(e.target.value)} disabled={busy} />
-            </label>
-            <label className="ec-field qr-field-tight">
-              <span className="ec-label">Destination URL</span>
-              <input
-                className="qr-input"
+          <Stack gap="sm">
+            <Field label="Label" htmlFor={`${fieldId}-label`}>
+              <TextInput id={`${fieldId}-label`} value={label} onValueChange={setLabel} disabled={busy} />
+            </Field>
+            <Field
+              label="Destination URL"
+              htmlFor={`${fieldId}-url`}
+             
+              hint="The printed code keeps working — scans will follow the new destination."
+            >
+              <TextInput
+                id={`${fieldId}-url`}
                 type="url"
                 value={targetUrl}
-                onChange={(e) => setTargetUrl(e.target.value)}
+                onValueChange={setTargetUrl}
                 disabled={busy}
                 placeholder="https://…"
               />
-            </label>
-            <p className="ec-hint qr-field-tight">The printed code keeps working — scans will follow the new destination.</p>
+            </Field>
             <QrDesignEditor design={design} onChange={setDesign} disabled={busy} />
             {design !== link.design && (
-              <p className="ec-hint qr-field-tight">Design changes apply to new downloads — copies already printed keep their look.</p>
+              <Hint>Design changes apply to new downloads — copies already printed keep their look.</Hint>
             )}
-            {error && <p className="ec-error">{error}</p>}
+            {error && <Alert>{error}</Alert>}
             <div className="qr-card-actions">
-              <button type="button" className="ec-btn ec-btn-primary ec-btn-sm" onClick={saveEdits} disabled={busy}>
-                {busy ? <IconLoader className="btn-icon spin" /> : <IconCheck className="btn-icon" />}
+              <Button variant="primary" size="sm" onClick={saveEdits} loading={busy} icon={<IconCheck />}>
                 {busy ? "Saving…" : "Save"}
-              </button>
-              <button
-                type="button"
-                className="ec-btn ec-btn-sm"
+              </Button>
+              <Button
+                size="sm"
                 disabled={busy}
                 onClick={() => {
                   setEditing(false);
@@ -271,18 +237,18 @@ function QrLinkCard({
                 }}
               >
                 Cancel
-              </button>
+              </Button>
             </div>
-          </>
+          </Stack>
         ) : (
           <>
             <h2 className="qr-card-title">{link.label}</h2>
 
             <div className="qr-card-url">
               <code>{url}</code>
-              <button type="button" className="qr-icon-btn" onClick={copyLink} title="Copy QR link" aria-label="Copy QR link">
-                {copied ? <IconCheck className="qr-icon ok" /> : <IconCopy className="qr-icon" />}
-              </button>
+              <IconButton variant="ghost" size="sm" label="Copy QR link" onClick={copyLink}>
+                {copied ? <IconCheck className="qr-icon ok" /> : <IconCopy />}
+              </IconButton>
             </div>
 
             <p className="qr-card-target">
@@ -299,45 +265,39 @@ function QrLinkCard({
               {` · created ${formatDate(link.createdAt)}`}
             </p>
 
-            {error && <p className="ec-error">{error}</p>}
+            {error && <Alert>{error}</Alert>}
 
             {confirmingDelete ? (
               <div className="qr-card-actions">
                 <span className="qr-confirm-text">Delete? Printed codes will stop working.</span>
-                <button type="button" className="ec-btn ec-btn-sm qr-btn-danger" onClick={confirmDelete} disabled={busy}>
+                <Button variant="danger" size="sm" onClick={confirmDelete} loading={busy}>
                   {busy ? "Deleting…" : "Delete"}
-                </button>
-                <button type="button" className="ec-btn ec-btn-sm" onClick={() => setConfirmingDelete(false)} disabled={busy}>
+                </Button>
+                <Button size="sm" onClick={() => setConfirmingDelete(false)} disabled={busy}>
                   Cancel
-                </button>
+                </Button>
               </div>
             ) : (
               <div className="qr-card-actions">
-                <button type="button" className="ec-btn ec-btn-sm" onClick={() => download("png")}>
-                  <IconDownload className="btn-icon" /> PNG
-                </button>
-                <button type="button" className="ec-btn ec-btn-sm" onClick={() => download("svg")}>
-                  <IconDownload className="btn-icon" /> SVG
-                </button>
-                <button
-                  type="button"
-                  className="ec-btn ec-btn-sm"
+                <Button size="sm" icon={<IconDownload />} onClick={() => download("png")}>
+                  PNG
+                </Button>
+                <Button size="sm" icon={<IconDownload />} onClick={() => download("svg")}>
+                  SVG
+                </Button>
+                <Button
+                  size="sm"
+                  icon={<IconPencil />}
                   onClick={() => {
                     setDesign(link.design);
                     setEditing(true);
                   }}
                 >
-                  <IconPencil className="btn-icon" /> Edit
-                </button>
-                <button
-                  type="button"
-                  className="qr-icon-btn qr-icon-btn-danger"
-                  onClick={() => setConfirmingDelete(true)}
-                  title="Delete QR link"
-                  aria-label="Delete QR link"
-                >
-                  <IconTrash className="qr-icon" />
-                </button>
+                  Edit
+                </Button>
+                <IconButton variant="ghost" size="sm" label="Delete QR link" onClick={() => setConfirmingDelete(true)}>
+                  <IconTrash />
+                </IconButton>
               </div>
             )}
           </>
@@ -371,6 +331,7 @@ export default function QrConsoleClient() {
     () => null
   );
   const [creating, setCreating] = useState(false);
+  const fieldId = useId();
   const [createError, setCreateError] = useState<string | null>(null);
 
   async function createLink(event: React.FormEvent) {
@@ -424,69 +385,63 @@ export default function QrConsoleClient() {
               className="qr-draft-preview"
             />
           )}
-          <form onSubmit={createLink}>
-            <label className="ec-field">
-              <span className="ec-label">Label</span>
-              <input
-                className="qr-input"
+          <FormStack gap="sm" onSubmit={createLink}>
+            <Field label="Label" htmlFor={`${fieldId}-label`}>
+              <TextInput
+                id={`${fieldId}-label`}
                 value={label}
-                onChange={(e) => setLabel(e.target.value)}
+                onValueChange={setLabel}
                 placeholder="Fall Open House flyer"
                 required
                 disabled={creating}
               />
-            </label>
-            <label className="ec-field">
-              <span className="ec-label">Destination URL</span>
-              <input
-                className="qr-input"
+            </Field>
+            <Field label="Destination URL" htmlFor={`${fieldId}-url`}>
+              <TextInput
+                id={`${fieldId}-url`}
                 type="url"
                 value={targetUrl}
-                onChange={(e) => setTargetUrl(e.target.value)}
+                onValueChange={setTargetUrl}
                 placeholder="https://tanwir.institute/…"
                 required
                 disabled={creating}
               />
-            </label>
-            <label className="ec-field">
-              <span className="ec-label">Custom slug (optional)</span>
-              <input
-                className="qr-input"
+            </Field>
+            <Field
+              label="Custom slug (optional)"
+              htmlFor={`${fieldId}-slug`}
+             
+              hint="The code encodes a permanent tanwir link — change its destination any time without reprinting."
+            >
+              <TextInput
+                id={`${fieldId}-slug`}
                 value={customSlug}
-                onChange={(e) => setCustomSlug(e.target.value)}
+                onValueChange={setCustomSlug}
                 placeholder="auto-generated if empty"
                 pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
                 title="Lowercase letters, numbers and hyphens"
                 disabled={creating}
               />
-            </label>
-            <p className="ec-hint">
-              The code encodes a permanent tanwir link — change its destination any time without reprinting.
-            </p>
+            </Field>
             <QrDesignEditor design={design} onChange={setDesign} disabled={creating} />
-            {createError && <p className="ec-error">{createError}</p>}
-            <button type="submit" className="ec-btn ec-btn-primary qr-create-btn" disabled={creating}>
-              {creating && <IconLoader className="btn-icon spin" />}
+            {createError && <Alert>{createError}</Alert>}
+            <Button type="submit" variant="primary" block loading={creating}>
               {creating ? "Generating…" : "Generate QR code"}
-            </button>
-          </form>
+            </Button>
+          </FormStack>
         </section>
 
         <section className="qr-list">
-          {loadError && <p className="ec-error">{loadError}</p>}
+          {loadError && <ErrorState title="Couldn't load QR codes">{loadError}</ErrorState>}
 
           {!links && !loadError && (
-            <div className="qr-list-loading">
-              <IconLoader className="btn-icon spin" /> Loading QR codes…
-            </div>
+            <Loading>Loading QR codes…</Loading>
           )}
 
           {links && links.length === 0 && (
-            <div className="empty-state">
-              <IconScan className="empty-icon" />
-              <h2>No QR codes yet</h2>
-              <p>Generate your first code with the form — it&apos;ll appear here ready to download.</p>
-            </div>
+            <EmptyState icon={<IconScan className="empty-icon" />} title="No QR codes yet">
+              Generate your first code with the form — it&apos;ll appear here ready to download.
+            </EmptyState>
           )}
 
           {links &&

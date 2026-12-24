@@ -128,6 +128,24 @@
   background: var(--brand-green-tint);
 }
 
+/* ghost-danger: icon-only delete actions */
+.ui-btn-ghost-danger {
+  color: var(--gray-500);
+  background: transparent;
+}
+
+.ui-btn-ghost-danger:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+/* icons passed as IconButton children */
+.ui-btn-icon-only > svg {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
 /* ---------- Field ---------- */
 
 .ui-field {
@@ -190,6 +208,18 @@
 
 .ui-input::placeholder {
   color: var(--gray-400);
+}
+
+.ui-input-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  padding: 0.45rem 0.6rem;
+}
+
+.ui-textarea {
+  min-height: 4.5rem;
+  line-height: 1.5;
+  resize: vertical;
 }
 
 /* ---------- Select ---------- */
@@ -287,10 +317,114 @@
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
+/* ---------- Stack / Label / Hint ---------- */
+
+.ui-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ui-stack-sm {
+  gap: 0.5rem;
+}
+
+.ui-stack-md {
+  gap: 0.9rem;
+}
+
+.ui-stack-lg {
+  gap: 1.25rem;
+}
+
+.ui-label {
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--gray-500);
+}
+
+.ui-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--gray-500);
+}
+
+/* ---------- Alert ---------- */
+
+.ui-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.ui-alert-icon {
+  display: inline-flex;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.1rem;
+  flex-shrink: 0;
+}
+
+.ui-alert-icon > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ui-alert-body {
+  min-width: 0;
+}
+
+.ui-alert-error {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+
+.ui-alert-warning {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  border-color: var(--warn-icon-bg);
+}
+
+.ui-alert-info {
+  color: var(--brand-text);
+  background: var(--brand-green-tint);
+  border-color: var(--brand-tint-strong);
+}
+
+/* ---------- Loading ---------- */
+
+.ui-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--gray-500);
+}
+
+.ui-loading-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
 /* ---------- States ---------- */
 
 .state-card-action {
   margin-top: 1rem;
+}
+
+/* header actions (sign out etc.) sit centred against the brand block */
+.dashboard-header-actions {
+  align-self: center;
 }
 
 /* iOS zooms into inputs under 16px */
@@ -298,6 +432,11 @@
   .ui-input,
   .ui-select select {
     font-size: 16px;
+  }
+
+  /* materials pickup toggle spans the stacked mobile row */
+  .col-materials .ui-btn {
+    width: 100%;
   }
 }
 

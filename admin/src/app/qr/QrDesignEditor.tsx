@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { buildTanwirQrSvg, cornerSwatchSvg, patternSwatchSvg } from "./tanwirQr";
 import {
   CORNER_DOT_STYLES,
@@ -18,8 +18,17 @@ import {
   type QrPatternStyle,
 } from "@tanwir/shared/qrDesign";
 import { errorMessage } from "@tanwir/shared/errors";
-
-type IconProps = { className?: string };
+import {
+  Alert,
+  Button,
+  Field,
+  Hint,
+  IconAlertTriangle,
+  IconChevronRight,
+  Label,
+  TextInput,
+  type IconProps,
+} from "@/components/ui";
 
 function IconFrame({ className }: IconProps) {
   return (
@@ -75,23 +84,6 @@ function IconBackground({ className }: IconProps) {
   );
 }
 
-function IconChevron({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="9 5.5 15.5 12 9 18.5" />
-    </svg>
-  );
-}
-
-function IconWarning({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M10.3 4.3L2.9 17.5A2 2 0 004.6 20.5h14.8a2 2 0 001.7-3L13.7 4.3a2 2 0 00-3.4 0z" />
-      <line x1="12" y1="9.5" x2="12" y2="13.5" />
-      <line x1="12" y1="16.75" x2="12" y2="16.8" />
-    </svg>
-  );
-}
 
 const FRAME_LABELS: Record<QrFrameStyle, string> = {
   none: "None",
@@ -161,6 +153,15 @@ function Swatch({ svg, className }: { svg: string; className?: string }) {
   return <span className={className} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
+/** Radio-style picker of preview tiles. Kit gap: SegmentedControl can't render previews. */
+function OptionGroup({ label, labelledBy, children }: { label?: string; labelledBy?: string; children: React.ReactNode }) {
+  return (
+    <div className="qr-option-grid" role="radiogroup" aria-label={label} aria-labelledby={labelledBy}>
+      {children}
+    </div>
+  );
+}
+
 function OptionTile({
   label,
   selected,
@@ -177,8 +178,9 @@ function OptionTile({
   return (
     <button
       type="button"
+      role="radio"
       className={`qr-option${selected ? " selected" : ""}`}
-      aria-pressed={selected}
+      aria-checked={selected}
       disabled={disabled}
       onClick={onSelect}
     >
@@ -206,9 +208,10 @@ function ColorField({
     setText(value);
   }
 
+  const hexId = useId();
+
   return (
-    <label className="qr-color-field">
-      <span className="ec-label">{label}</span>
+    <Field label={label} htmlFor={hexId}>
       <span className="qr-color-input">
         <input
           type="color"
@@ -217,14 +220,16 @@ function ColorField({
           onChange={(e) => onChange(e.target.value)}
           aria-label={`${label} picker`}
         />
-        <input
-          className="qr-input qr-hex-input"
+        <TextInput
+          id={hexId}
           value={text}
           disabled={disabled}
           maxLength={7}
+          size={7}
+          mono
           spellCheck={false}
-          onChange={(e) => {
-            const next = e.target.value.trim();
+          onValueChange={(raw) => {
+            const next = raw.trim();
             setText(next);
             const hex = next.startsWith("#") ? next : `#${next}`;
             if (/^#[0-9a-f]{6}$/i.test(hex)) onChange(hex.toLowerCase());
@@ -232,7 +237,7 @@ function ColorField({
           onBlur={() => setText(value)}
         />
       </span>
-    </label>
+    </Field>
   );
 }
 
@@ -269,7 +274,7 @@ function Section({
           <span className="qr-design-title">{title}</span>
           <span className="qr-design-subtitle">{subtitle}</span>
         </span>
-        <IconChevron className="qr-design-chevron" />
+        <IconChevronRight className="qr-design-chevron" />
       </button>
       {open && (
         <div className="qr-design-body" id={`qr-design-${id}`}>
@@ -295,6 +300,7 @@ export default function QrDesignEditor({
   const [logoError, setLogoError] = useState<string | null>(null);
   const [readingLogo, setReadingLogo] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const ids = useId();
 
   const set = <K extends keyof QrDesign>(key: K, value: QrDesign[K]) => onChange({ ...design, [key]: value });
   const toggle = (id: SectionId) => setOpenSection((current) => (current === id ? null : id));
@@ -334,11 +340,11 @@ export default function QrDesignEditor({
   return (
     <div className="qr-design">
       <div className="qr-design-heading">
-        <span className="ec-label">Design (optional)</span>
+        <Label>Design (optional)</Label>
         {!isDefault && (
-          <button type="button" className="qr-link-btn" onClick={() => onChange(DEFAULT_QR_DESIGN)} disabled={disabled}>
+          <Button variant="ghost" size="sm" onClick={() => onChange(DEFAULT_QR_DESIGN)} disabled={disabled}>
             Reset to Tanwir default
-          </button>
+          </Button>
         )}
       </div>
 
@@ -350,7 +356,7 @@ export default function QrDesignEditor({
         title="Frame"
         subtitle="Add a call to action that inspires more scans."
       >
-        <div className="qr-option-grid">
+        <OptionGroup label="Frame style">
           {FRAME_STYLES.map((style) => (
             <OptionTile
               key={style}
@@ -362,20 +368,19 @@ export default function QrDesignEditor({
               <Swatch svg={frameThumbnails[style]} className="qr-option-swatch qr-option-swatch-frame" />
             </OptionTile>
           ))}
-        </div>
+        </OptionGroup>
         {design.frameStyle !== "none" && (
           <>
-            <label className="ec-field qr-field-tight">
-              <span className="ec-label">Frame text</span>
-              <input
-                className="qr-input"
+            <Field label="Frame text" htmlFor={`${ids}-frame-text`}>
+              <TextInput
+                id={`${ids}-frame-text`}
                 value={design.frameText}
                 maxLength={FRAME_TEXT_MAX_LENGTH}
                 disabled={disabled}
                 placeholder="Scan me"
-                onChange={(e) => set("frameText", e.target.value)}
+                onValueChange={(v) => set("frameText", v)}
               />
-            </label>
+            </Field>
             <div className="qr-color-row">
               <ColorField label="Frame" value={design.frameColor} disabled={disabled} onChange={(v) => set("frameColor", v)} />
               {design.frameStyle !== "outline" && (
@@ -394,7 +399,7 @@ export default function QrDesignEditor({
         title="QR Code Pattern"
         subtitle="Choose a pattern for your QR code and select colors."
       >
-        <div className="qr-option-grid">
+        <OptionGroup label="Pattern style">
           {PATTERN_STYLES.map((style) => (
             <OptionTile
               key={style}
@@ -406,7 +411,7 @@ export default function QrDesignEditor({
               <Swatch svg={patternSwatchSvg(style, design.foreground)} className="qr-option-swatch" />
             </OptionTile>
           ))}
-        </div>
+        </OptionGroup>
         <div className="qr-color-row">
           <ColorField label="Pattern" value={design.foreground} disabled={disabled} onChange={(v) => set("foreground", v)} />
         </div>
@@ -420,7 +425,7 @@ export default function QrDesignEditor({
         title="Background"
         subtitle="Pick a background color, or remove it for a transparent PNG."
       >
-        <div className="qr-option-grid">
+        <OptionGroup label="Background">
           <OptionTile
             label="Color"
             selected={!design.transparentBackground}
@@ -437,11 +442,11 @@ export default function QrDesignEditor({
           >
             <span className="qr-option-swatch qr-option-fill qr-checker" />
           </OptionTile>
-        </div>
+        </OptionGroup>
         {design.transparentBackground ? (
-          <p className="ec-hint">
+          <Hint>
             Downloads have no background. Place the code on a light, plain surface so it still scans.
-          </p>
+          </Hint>
         ) : (
           <div className="qr-color-row">
             <ColorField label="Background" value={design.background} disabled={disabled} onChange={(v) => set("background", v)} />
@@ -457,8 +462,10 @@ export default function QrDesignEditor({
         title="QR Code Corners"
         subtitle="Select your QR code's corner style."
       >
-        <span className="ec-label qr-sub-label">Corner frame</span>
-        <div className="qr-option-grid">
+        <Label className="qr-sub-label" id={`${ids}-corner-frame`}>
+          Corner frame
+        </Label>
+        <OptionGroup labelledBy={`${ids}-corner-frame`}>
           {CORNER_FRAME_STYLES.map((style) => (
             <OptionTile
               key={style}
@@ -470,9 +477,11 @@ export default function QrDesignEditor({
               <Swatch svg={cornerSwatchSvg(style, design.cornerDotStyle, design.cornerColor)} className="qr-option-swatch" />
             </OptionTile>
           ))}
-        </div>
-        <span className="ec-label qr-sub-label">Corner dot</span>
-        <div className="qr-option-grid">
+        </OptionGroup>
+        <Label className="qr-sub-label" id={`${ids}-corner-dot`}>
+          Corner dot
+        </Label>
+        <OptionGroup labelledBy={`${ids}-corner-dot`}>
           {CORNER_DOT_STYLES.map((style) => (
             <OptionTile
               key={style}
@@ -484,18 +493,13 @@ export default function QrDesignEditor({
               <Swatch svg={cornerSwatchSvg(design.cornerFrameStyle, style, design.cornerColor)} className="qr-option-swatch" />
             </OptionTile>
           ))}
-        </div>
+        </OptionGroup>
         <div className="qr-color-row">
           <ColorField label="Corner color" value={design.cornerColor} disabled={disabled} onChange={(v) => set("cornerColor", v)} />
           {design.cornerColor !== design.foreground && (
-            <button
-              type="button"
-              className="qr-link-btn qr-match-btn"
-              disabled={disabled}
-              onClick={() => set("cornerColor", design.foreground)}
-            >
+            <Button variant="ghost" size="sm" disabled={disabled} onClick={() => set("cornerColor", design.foreground)}>
               Match pattern
-            </button>
+            </Button>
           )}
         </div>
       </Section>
@@ -508,7 +512,7 @@ export default function QrDesignEditor({
         title="Add Logo"
         subtitle="Make your QR code unique with your logo or an image."
       >
-        <div className="qr-option-grid">
+        <OptionGroup label="Logo">
           <OptionTile
             label="Tanwir"
             selected={design.logoMode === "tanwir"}
@@ -537,7 +541,7 @@ export default function QrDesignEditor({
           >
             <span className="qr-option-swatch qr-option-empty" />
           </OptionTile>
-        </div>
+        </OptionGroup>
         <input
           ref={fileInput}
           type="file"
@@ -545,23 +549,18 @@ export default function QrDesignEditor({
           hidden
           onChange={(e) => uploadLogo(e.target.files?.[0])}
         />
-        <button
-          type="button"
-          className="ec-btn ec-btn-sm"
-          disabled={disabled || readingLogo}
-          onClick={() => fileInput.current?.click()}
-        >
+        <Button size="sm" disabled={disabled} loading={readingLogo} onClick={() => fileInput.current?.click()}>
           {readingLogo ? "Reading…" : design.logoDataUri ? "Upload a different image" : "Upload image"}
-        </button>
-        <p className="ec-hint qr-logo-hint">Square logos with a transparent background look best.</p>
-        {logoError && <p className="ec-error">{logoError}</p>}
+        </Button>
+        <Hint className="qr-logo-hint">Square logos with a transparent background look best.</Hint>
+        {logoError && <Alert>{logoError}</Alert>}
       </Section>
 
       {warnings.length > 0 && (
         <div className="qr-design-warnings" role="status">
           {warnings.map((warning) => (
             <p key={warning}>
-              <IconWarning className="qr-meta-icon" /> {warning}
+              <IconAlertTriangle className="qr-meta-icon" /> {warning}
             </p>
           ))}
         </div>

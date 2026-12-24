@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
 import { faro } from "@grafana/faro-web-sdk";
 import { getClientAuth } from "@/lib/firebaseClient";
+import { Button } from "@/components/ui";
 
-export default function SignOutButton({ className = "signout-btn" }: { className?: string }) {
+/** `className` is for layout/spacing only. */
+export default function SignOutButton({ className }: { className?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -22,8 +24,8 @@ export default function SignOutButton({ className = "signout-btn" }: { className
   }, [router]);
 
   return (
-    <button type="button" className={className} onClick={onClick} disabled={busy}>
+    <Button size="sm" className={className} onClick={onClick} loading={busy}>
       {busy ? "Signing out…" : "Sign out"}
-    </button>
+    </Button>
   );
 }

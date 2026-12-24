@@ -4,6 +4,17 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Timestamp } from "firebase/firestore";
 import { AdminDataError, updateScholarship, wire } from "@/lib/adminDataClient";
 import { isOneOf } from "@tanwir/shared/guards";
+import {
+  Alert,
+  Button,
+  Field,
+  IconButton,
+  IconClose,
+  Label,
+  Select,
+  TextArea,
+  TextInput,
+} from "@/components/ui";
 import type { FirestoreTimestamp } from "@tanwir/shared/firestore";
 import {
   isOnOrAfterCutoff,
@@ -89,6 +100,7 @@ function initialForm(record: ScholarshipWithId): FormState {
     reviewDate: dateInputValue(record.reviewDate),
   };
 }
+
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -203,35 +215,26 @@ export default function ScholarshipEditDialog({
     label: string,
     options: { hint?: string; wide?: boolean; type?: string; autoFocus?: boolean } = {}
   ) => (
-    <div className={options.wide ? "sch-field sch-field-wide" : "sch-field"}>
-      <label className="ec-label" htmlFor={`sch-${key}`}>
-        {label}
-      </label>
-      <input
+    <Field
+      label={label}
+      htmlFor={`sch-${key}`}
+      hint={options.hint}
+      className={options.wide ? "sch-field sch-field-wide" : "sch-field"}
+    >
+      <TextInput
         id={`sch-${key}`}
-        className="sch-input"
         type={options.type ?? "text"}
         value={form.text[key]}
         autoFocus={options.autoFocus}
-        onChange={(event) => setText(key, event.target.value)}
+        onValueChange={(value) => setText(key, value)}
       />
-      {options.hint && <p className="ec-hint">{options.hint}</p>}
-    </div>
+    </Field>
   );
 
   const renderTextarea = (key: TextKey, label: string) => (
-    <div className="sch-field sch-field-wide">
-      <label className="ec-label" htmlFor={`sch-${key}`}>
-        {label}
-      </label>
-      <textarea
-        id={`sch-${key}`}
-        className="sch-input sch-textarea"
-        rows={3}
-        value={form.text[key]}
-        onChange={(event) => setText(key, event.target.value)}
-      />
-    </div>
+    <Field label={label} htmlFor={`sch-${key}`} className="sch-field sch-field-wide">
+      <TextArea id={`sch-${key}`} value={form.text[key]} onValueChange={(value) => setText(key, value)} />
+    </Field>
   );
 
   const submitted = formatDate(record.submittedAt);
@@ -259,15 +262,15 @@ export default function ScholarshipEditDialog({
               <h2 id="sch-dialog-title">Edit application</h2>
               {provenance && <p className="sch-dialog-meta">{provenance}</p>}
             </div>
-            <button type="button" className="sch-dialog-close" onClick={requestClose} aria-label="Close">
-              ×
-            </button>
+            <IconButton variant="ghost" label="Close" onClick={requestClose}>
+              <IconClose />
+            </IconButton>
           </header>
 
           <div className="sch-dialog-body">
-            {error && <p className="ec-error">{error}</p>}
+            {error && <Alert>{error}</Alert>}
 
-            <p className="ec-label sch-section-label">Applicant</p>
+            <Label className="sch-section-label">Applicant</Label>
             <div className="sch-grid">
               {renderText("firstName", "First name", { autoFocus: true })}
               {renderText("lastName", "Last name")}
@@ -286,100 +289,100 @@ export default function ScholarshipEditDialog({
               })}
             </div>
 
-            <p className="ec-label sch-section-label">Review</p>
+            <Label className="sch-section-label">Review</Label>
             <div className="sch-grid">
               {renderText("course", "Program", {
                 wide: true,
                 hint: 'The program applied to, e.g. "Associates Program - Year 2" — also what the purchased product is matched against.',
               })}
 
-              <div className="sch-field">
-                <label className="ec-label" htmlFor="sch-status">
-                  Status
-                </label>
-                <select
+              <Field label="Status" htmlFor="sch-status" className="sch-field">
+                <Select
                   id="sch-status"
-                  className="sch-input"
                   value={form.status}
-                  onChange={(event) => {
-                    const status = event.target.value;
+                  onValueChange={(status) => {
                     if (isOneOf(STATUS_VALUES, status)) setForm((prev) => ({ ...prev, status }));
                   }}
-                >
-                  <option value="">Unset</option>
-                  <option value="approved">Approved</option>
-                  <option value="denied">Denied</option>
-                </select>
-              </div>
+                  options={[
+                    { value: "", label: "Unset" },
+                    { value: "approved", label: "Approved" },
+                    { value: "denied", label: "Denied" },
+                  ]}
+                />
+              </Field>
 
               {renderText("need", "Award", { hint: 'e.g. "75%" — the first number in it is read as the award percentage.' })}
 
-              <div className="sch-field">
-                <label className="ec-label" htmlFor="sch-zakat">
-                  Zakat-eligible
-                </label>
-                <select
+              <Field
+                label="Zakat-eligible"
+                htmlFor="sch-zakat"
+                hint="Whether they qualify for Zakat funding — not their consent to it."
+                className="sch-field"
+              >
+                <Select
                   id="sch-zakat"
-                  className="sch-input"
                   value={form.zakat}
-                  onChange={(event) => {
-                    const zakat = event.target.value;
+                  onValueChange={(zakat) => {
                     if (isOneOf(ZAKAT_VALUES, zakat)) setForm((prev) => ({ ...prev, zakat }));
                   }}
-                >
-                  <option value="">Unset</option>
-                  <option value="Yes">Yes</option>
-                  <option value="No">No</option>
-                </select>
-                <p className="ec-hint">Whether they qualify for Zakat funding — not their consent to it.</p>
-              </div>
+                  options={[
+                    { value: "", label: "Unset" },
+                    { value: "Yes", label: "Yes" },
+                    { value: "No", label: "No" },
+                  ]}
+                />
+              </Field>
 
-              <div className="sch-field">
-                <label className="ec-label" htmlFor="sch-consent">
-                  Zakat consent
-                </label>
-                <select
+              <Field
+                label="Zakat consent"
+                htmlFor="sch-consent"
+                hint={
+                  <>
+                    Only record this once the applicant has actually agreed. Setting it back to &quot;not recorded&quot;
+                    clears their consent and its timestamp.
+                  </>
+                }
+                className="sch-field"
+              >
+                <Select
                   id="sch-consent"
-                  className="sch-input"
                   value={form.consent}
-                  onChange={(event) => {
-                    const consent = event.target.value;
+                  onValueChange={(consent) => {
                     if (isOneOf(CONSENT_VALUES, consent)) setForm((prev) => ({ ...prev, consent }));
                   }}
-                >
-                  <option value="not-recorded">Not recorded</option>
-                  <option value="recorded">Recorded</option>
-                </select>
-                <p className="ec-hint">
-                  Only record this once the applicant has actually agreed. Setting it back to &quot;not recorded&quot;
-                  clears their consent and its timestamp.
-                </p>
-              </div>
+                  options={[
+                    { value: "not-recorded", label: "Not recorded" },
+                    { value: "recorded", label: "Recorded" },
+                  ]}
+                />
+              </Field>
 
-              <div className="sch-field">
-                <label className="ec-label" htmlFor="sch-reviewDate">
-                  Reviewed on
-                </label>
-                <input
+              <Field
+                label="Reviewed on"
+                htmlFor="sch-reviewDate"
+                hint={
+                  reviewOutOfScope ? (
+                    <span className="sch-hint-warn">
+                      Before the {cutoffLabel} cutoff — saving this drops the application off the list.
+                    </span>
+                  ) : (
+                    "Left blank, the list falls back to the submitted date."
+                  )
+                }
+                className="sch-field"
+              >
+                <TextInput
                   id="sch-reviewDate"
-                  className="sch-input"
                   type="date"
                   value={form.reviewDate}
-                  onChange={(event) => setForm((prev) => ({ ...prev, reviewDate: event.target.value }))}
+                  onValueChange={(reviewDate) => setForm((prev) => ({ ...prev, reviewDate }))}
                 />
-                {reviewOutOfScope ? (
-                  <p className="ec-hint sch-hint-warn">
-                    Before the {cutoffLabel} cutoff — saving this drops the application off the list.
-                  </p>
-                ) : (
-                  <p className="ec-hint">Left blank, the list falls back to the submitted date.</p>
-                )}
-              </div>
+              </Field>
 
               {renderText("reviewedBy", "Reviewed by")}
             </div>
 
-            <p className="ec-label sch-section-label">Notes</p>
+            <Label className="sch-section-label">Notes</Label>
             <div className="sch-grid">
               {renderTextarea("reason", "Reason")}
               {renderTextarea("interest", "Interest")}
@@ -391,22 +394,20 @@ export default function ScholarshipEditDialog({
             {confirmingDiscard ? (
               <>
                 <p className="sch-discard-prompt">Discard your changes?</p>
-                <button type="button" className="ec-btn" onClick={() => setConfirmingDiscard(false)}>
-                  Keep editing
-                </button>
-                <button type="button" className="ec-btn sch-btn-danger" onClick={onClose}>
+                <Button onClick={() => setConfirmingDiscard(false)}>Keep editing</Button>
+                <Button variant="danger" onClick={onClose}>
                   Discard
-                </button>
+                </Button>
               </>
             ) : (
               <>
                 {dirty && <p className="sch-dirty-note">Unsaved changes</p>}
-                <button type="button" className="ec-btn" onClick={requestClose} disabled={saving}>
+                <Button onClick={requestClose} disabled={saving}>
                   Cancel
-                </button>
-                <button type="submit" className="ec-btn ec-btn-primary" disabled={saving || !dirty}>
+                </Button>
+                <Button type="submit" variant="primary" loading={saving} disabled={!dirty}>
                   {saving ? "Saving…" : "Save changes"}
-                </button>
+                </Button>
               </>
             )}
           </footer>

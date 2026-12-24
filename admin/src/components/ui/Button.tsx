@@ -2,7 +2,8 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cx } from "./cx";
 import { IconLoader } from "./icons";
 
-export type ButtonVariant = "secondary" | "primary" | "danger" | "ghost";
+/** ghost-danger: chromeless until hover, then red (icon-only delete actions). */
+export type ButtonVariant = "secondary" | "primary" | "danger" | "ghost" | "ghost-danger";
 export type ButtonSize = "sm" | "md";
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {

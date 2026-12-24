@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useRef } from "react";
-
-type IconProps = { className?: string };
+import { Button, IconButton, type IconProps } from "@/components/ui";
 
 function IconBold({ className }: IconProps) {
   return (
@@ -133,37 +132,36 @@ export default function RichTextEditor({ initialHtml, onChange }: RichTextEditor
   return (
     <div className="rte-shell">
       <div className="rte-toolbar" role="toolbar" aria-label="Formatting">
-        <button type="button" className="rte-btn" title="Bold" onClick={() => exec("bold")}>
-          <IconBold className="rte-icon" />
-        </button>
-        <button type="button" className="rte-btn" title="Italic" onClick={() => exec("italic")}>
-          <IconItalic className="rte-icon" />
-        </button>
-        <button type="button" className="rte-btn" title="Underline" onClick={() => exec("underline")}>
-          <IconUnderline className="rte-icon" />
-        </button>
+        <IconButton variant="ghost" size="sm" label="Bold" onClick={() => exec("bold")}>
+          <IconBold />
+        </IconButton>
+        <IconButton variant="ghost" size="sm" label="Italic" onClick={() => exec("italic")}>
+          <IconItalic />
+        </IconButton>
+        <IconButton variant="ghost" size="sm" label="Underline" onClick={() => exec("underline")}>
+          <IconUnderline />
+        </IconButton>
         <span className="rte-divider" />
-        <button type="button" className="rte-btn" title="Heading" onClick={() => exec("formatBlock", "H2")}>
-          <IconHeading className="rte-icon" />
-        </button>
-        <button type="button" className="rte-btn" title="Bulleted list" onClick={() => exec("insertUnorderedList")}>
-          <IconBulletList className="rte-icon" />
-        </button>
-        <button type="button" className="rte-btn" title="Numbered list" onClick={() => exec("insertOrderedList")}>
-          <IconNumberedList className="rte-icon" />
-        </button>
+        <IconButton variant="ghost" size="sm" label="Heading" onClick={() => exec("formatBlock", "H2")}>
+          <IconHeading />
+        </IconButton>
+        <IconButton variant="ghost" size="sm" label="Bulleted list" onClick={() => exec("insertUnorderedList")}>
+          <IconBulletList />
+        </IconButton>
+        <IconButton variant="ghost" size="sm" label="Numbered list" onClick={() => exec("insertOrderedList")}>
+          <IconNumberedList />
+        </IconButton>
         <span className="rte-divider" />
-        <button type="button" className="rte-btn" title="Insert link" onClick={insertLink}>
-          <IconLink className="rte-icon" />
-        </button>
-        <button type="button" className="rte-btn" title="Insert image" onClick={insertImage}>
-          <IconImage className="rte-icon" />
-        </button>
+        <IconButton variant="ghost" size="sm" label="Insert link" onClick={insertLink}>
+          <IconLink />
+        </IconButton>
+        <IconButton variant="ghost" size="sm" label="Insert image" onClick={insertImage}>
+          <IconImage />
+        </IconButton>
         <span className="rte-divider" />
-        <button type="button" className="rte-btn rte-btn-tag" title="Insert recipient's name" onClick={insertNameTag}>
-          <IconTag className="rte-icon" />
-          <span>Name</span>
-        </button>
+        <Button variant="ghost" size="sm" title="Insert recipient's name" icon={<IconTag />} onClick={insertNameTag}>
+          Name
+        </Button>
       </div>
       <div
         ref={editorRef}

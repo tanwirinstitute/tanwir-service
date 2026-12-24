@@ -6,6 +6,13 @@ import { errorMessage } from "@tanwir/shared/errors";
 import { scheduledEmailSchema, type ScheduledEmail } from "@tanwir/shared/types/scheduledEmail";
 import { apiRequest } from "@/lib/tanwirApiClient";
 import { createListStore, useListStore } from "@/lib/listStore";
+import {
+  Alert,
+  Button,
+  Hint,
+  Label,
+  Loading,
+} from "@/components/ui";
 
 const listResponseSchema = z.object({ scheduled: z.array(scheduledEmailSchema) });
 const emptyResponseSchema = z.object({});
@@ -71,14 +78,14 @@ export default function ScheduledEmails({ refreshKey }: { refreshKey: number }) 
   return (
     <div className="ec-panel ec-history">
       <div className="ec-history-head">
-        <p className="ec-label">Scheduled</p>
-        <button type="button" className="ec-btn ec-btn-sm" onClick={load} disabled={loading}>
+        <Label>Scheduled</Label>
+        <Button size="sm" onClick={load} loading={loading}>
           {loading ? "Refreshing…" : "Refresh"}
-        </button>
+        </Button>
       </div>
 
-      {loading && !scheduled && <p className="ec-hint">Loading scheduled emails…</p>}
-      {error && <p className="ec-error">{error}</p>}
+      {loading && !scheduled && <Loading>Loading scheduled emails…</Loading>}
+      {error && <Alert>{error}</Alert>}
 
       {scheduled && scheduled.length > 0 && (
         <ul className="ec-history-list">
@@ -94,23 +101,23 @@ export default function ScheduledEmails({ refreshKey }: { refreshKey: number }) 
                   {email.lastError && <span className="ec-history-err">{email.lastError}</span>}
                 </span>
                 {email.status !== "sending" && (
-                  <button
-                    type="button"
-                    className="ec-btn ec-btn-sm"
+                  <Button
+                    size="sm"
+                    variant={email.status === "failed" ? "secondary" : "danger"}
                     onClick={() => void cancel(email)}
-                    disabled={cancelling === email.id}
+                    loading={cancelling === email.id}
                   >
                     {cancelling === email.id ? "Cancelling…" : email.status === "failed" ? "Dismiss" : "Cancel"}
-                  </button>
+                  </Button>
                 )}
               </div>
             </li>
           ))}
         </ul>
       )}
-      <p className="ec-hint">
+      <Hint>
         Recipients are picked when the email goes out, so late registrations are included. Finished sends move to Recent sends below.
-      </p>
+      </Hint>
     </div>
   );
 }

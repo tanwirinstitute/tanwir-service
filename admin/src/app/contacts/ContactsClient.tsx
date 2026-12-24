@@ -6,6 +6,18 @@ import Link from "next/link";
 import { Timestamp } from "firebase/firestore";
 import { useAdminDataset } from "@/lib/adminDataClient";
 import { useAdminSession } from "@/lib/adminSession";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  IconUsers,
+  SearchInput,
+  StatCard,
+  StatGrid,
+  Table,
+  TableCard,
+} from "@/components/ui";
 import SignOutButton from "../SignOutButton";
 import type { ContactRecord, ContactSource } from "@tanwir/shared/types/contact";
 
@@ -36,85 +48,6 @@ function lastSyncedAt(contact: ContactRecord): string | null {
   if (dates.length === 0) return null;
   const latest = new Date(Math.max(...dates.map((date) => date.getTime())));
   return latest.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
-
-type IconProps = { className?: string };
-
-function IconSearch({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <line x1="21" y1="21" x2="16.2" y2="16.2" />
-    </svg>
-  );
-}
-
-function IconUsers({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="9" cy="8" r="3.25" />
-      <path d="M3.5 19c0-3 2.5-5.25 5.5-5.25S14.5 16 14.5 19" />
-      <circle cx="17.25" cy="9.5" r="2.4" />
-      <path d="M15.6 14.3c2.1.5 3.9 2.2 3.9 4.7" />
-    </svg>
-  );
-}
-
-function IconInbox({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 12h4l2 3h4l2-3h4" />
-      <path d="M5.5 5h13L21 12v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6z" />
-    </svg>
-  );
-}
-
-function IconAlertTriangle({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 4.5l9 15.5H3z" />
-      <line x1="12" y1="10" x2="12" y2="14.5" />
-      <circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function StatCard({
-  icon,
-  label,
-  value,
-  onClick,
-  active,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: number;
-  onClick?: () => void;
-  active?: boolean;
-}) {
-  const className = ["stat-card", onClick ? "stat-card-actionable" : "", active ? "stat-card-active" : ""]
-    .filter(Boolean)
-    .join(" ");
-
-  const content = (
-    <>
-      <span className="stat-icon">{icon}</span>
-      <span className="stat-body">
-        <span className="stat-value">{value}</span>
-        <span className="stat-label">{label}</span>
-      </span>
-    </>
-  );
-
-  if (!onClick) {
-    return <div className={className}>{content}</div>;
-  }
-
-  return (
-    <button type="button" className={className} onClick={onClick} aria-pressed={active}>
-      {content}
-    </button>
-  );
 }
 
 function ContactsSkeleton() {
@@ -191,14 +124,16 @@ export default function ContactsClient() {
     return (
       <main className="dashboard-shell">
         <Image src="/logo.webp" alt="Tanwir Institute" width={37} height={40} className="brand-logo skel-logo" priority />
-        <div className="state-card state-card-error">
-          <IconAlertTriangle className="state-icon" />
-          <h2>Couldn&apos;t load contacts</h2>
-          <p>{authError}</p>
-          <button type="button" className="login-btn" style={{ marginTop: "1rem" }} onClick={signOutAndRedirect}>
-            Back to sign in
-          </button>
-        </div>
+        <ErrorState
+          title="Couldn't load contacts"
+          action={
+            <Button block onClick={signOutAndRedirect}>
+              Back to sign in
+            </Button>
+          }
+        >
+          {authError}
+        </ErrorState>
       </main>
     );
   }
@@ -224,7 +159,7 @@ export default function ContactsClient() {
         </div>
       </header>
 
-      <div className="stat-grid">
+      <StatGrid>
         <StatCard
           icon={<IconUsers className="stat-icon-svg" />}
           label="All contacts"
@@ -242,78 +177,69 @@ export default function ContactsClient() {
             active={sourceFilter === source}
           />
         ))}
-      </div>
+      </StatGrid>
 
-      <div className="filter-bar">
-        <div className="search-field">
-          <IconSearch className="search-icon" />
-          <input
-            autoFocus
-            type="text"
-            className="search-input"
-            placeholder="Search by name, email, or phone…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-      </div>
+      <FilterBar>
+        <SearchInput
+          autoFocus
+          placeholder="Search by name, email, or phone…"
+          value={query}
+          onValueChange={setQuery}
+        />
+      </FilterBar>
 
-      <div className="table-wrap">
+      <TableCard>
         {rows.length > 0 && (
-          <div className="table-scroll">
-            <table className="crm-table">
-              <thead>
-                <tr>
-                  <th>Contact</th>
-                  <th>Phone</th>
-                  <th>Sources</th>
-                  <th>Last synced</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((contact) => (
-                  <tr key={contact.id} className="student-tr">
-                    <td className="col-student">
-                      <div className="student-identity">
-                        <span className="avatar" aria-hidden="true">
-                          {initials(contact)}
-                        </span>
-                        <div>
-                          <div className="student-name">
-                            {[contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email}
-                          </div>
-                          <div className="student-email">{contact.email}</div>
+          <Table>
+            <thead>
+              <tr>
+                <th>Contact</th>
+                <th>Phone</th>
+                <th>Sources</th>
+                <th>Last synced</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((contact) => (
+                <tr key={contact.id} className="student-tr">
+                  <td className="col-student">
+                    <div className="student-identity">
+                      <span className="avatar" aria-hidden="true">
+                        {initials(contact)}
+                      </span>
+                      <div>
+                        <div className="student-name">
+                          {[contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email}
                         </div>
+                        <div className="student-email">{contact.email}</div>
                       </div>
-                    </td>
-                    <td className="col-phone" data-label="Phone">
-                      {contact.phone || "—"}
-                    </td>
-                    <td data-label="Sources">
-                      <div className="source-chip-list">
-                        {contact.sources.map((entry) => (
-                          <span key={entry.source} className="source-chip">
-                            {SOURCE_LABELS[entry.source]}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td data-label="Last synced">{lastSyncedAt(contact) || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </div>
+                  </td>
+                  <td className="col-phone" data-label="Phone">
+                    {contact.phone || "—"}
+                  </td>
+                  <td data-label="Sources">
+                    <div className="source-chip-list">
+                      {contact.sources.map((entry) => (
+                        <span key={entry.source} className="source-chip">
+                          {SOURCE_LABELS[entry.source]}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                  <td data-label="Last synced">{lastSyncedAt(contact) || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
         )}
 
         {rows.length === 0 && (
-          <div className="empty-state">
-            <IconInbox className="empty-icon" />
-            <h2>No contacts match</h2>
-            <p>{filtersActive ? "Try adjusting your search or filters." : "No contacts have been synced yet."}</p>
-          </div>
+          <EmptyState title="No contacts match">
+            {filtersActive ? "Try adjusting your search or filters." : "No contacts have been synced yet."}
+          </EmptyState>
         )}
-      </div>
+      </TableCard>
     </main>
   );
 }

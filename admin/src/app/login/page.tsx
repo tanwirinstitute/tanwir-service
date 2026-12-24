@@ -9,6 +9,11 @@ import { getClientAuth } from "@/lib/firebaseClient";
 import { useAuthUser } from "@/lib/adminSession";
 import { z } from "zod";
 import { errorMessage } from "@tanwir/shared/errors";
+import {
+  Alert,
+  Button,
+  Stack,
+} from "@/components/ui";
 
 const sessionErrorSchema = z.object({ error: z.string().optional() }).catch({});
 const authErrorSchema = z.object({ code: z.string() });
@@ -80,11 +85,12 @@ function LoginForm() {
         <h1>Tanwir Admin</h1>
         <p>Sign in with your authorized Google account.</p>
 
-        <button type="button" className="login-btn" onClick={signIn} disabled={busy || !authReady}>
-          {busy ? "Signing in…" : "Sign in with Google"}
-        </button>
-
-        {error && <p className="login-error">{error}</p>}
+        <Stack>
+          <Button block onClick={signIn} loading={busy} disabled={!authReady}>
+            {busy ? "Signing in…" : "Sign in with Google"}
+          </Button>
+          {error && <Alert>{error}</Alert>}
+        </Stack>
       </div>
     </main>
   );

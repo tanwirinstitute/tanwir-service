@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { cx } from "./cx";
 import { IconChevronDown, IconSearch } from "./icons";
 
@@ -71,14 +71,16 @@ export function Select({ label, options, onValueChange, onChange, className, id,
 
 export type TextInputProps = InputHTMLAttributes<HTMLInputElement> & {
   onValueChange?: (value: string) => void;
+  /** Monospace + compact, for codes like hex colours. */
+  mono?: boolean;
 };
 
 /** The one text input for the app. */
-export function TextInput({ className, onChange, onValueChange, type = "text", ...rest }: TextInputProps) {
+export function TextInput({ className, onChange, onValueChange, mono, type = "text", ...rest }: TextInputProps) {
   return (
     <input
       type={type}
-      className={cx("ui-input", className)}
+      className={cx("ui-input", mono && "ui-input-mono", className)}
       onChange={(event) => {
         onChange?.(event);
         onValueChange?.(event.target.value);
@@ -95,5 +97,24 @@ export function SearchInput({ className, ...rest }: TextInputProps) {
       <IconSearch className="ui-search-icon" />
       <TextInput type="search" aria-label={rest.placeholder} {...rest} />
     </div>
+  );
+}
+
+export type TextAreaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  onValueChange?: (value: string) => void;
+};
+
+/** Multi-line TextInput; same surface, vertical resize only. */
+export function TextArea({ className, onChange, onValueChange, rows = 3, ...rest }: TextAreaProps) {
+  return (
+    <textarea
+      rows={rows}
+      className={cx("ui-input", "ui-textarea", className)}
+      onChange={(event) => {
+        onChange?.(event);
+        onValueChange?.(event.target.value);
+      }}
+      {...rest}
+    />
   );
 }

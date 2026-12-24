@@ -81,3 +81,60 @@ export function IconChevronDown(props: IconProps) {
     </Svg>
   );
 }
+
+export function IconChevronRight(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <polyline points="9 6 15 12 9 18" />
+    </Svg>
+  );
+}
+
+export function IconClose(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <line x1="6" y1="6" x2="18" y2="18" />
+      <line x1="18" y1="6" x2="6" y2="18" />
+    </Svg>
+  );
+}
+
+export function IconCopy(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 3h9A1.5 1.5 0 0114.5 4.5V5" />
+    </Svg>
+  );
+}
+
+export function IconDownload(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 4v11" />
+      <polyline points="7 10.5 12 15.5 17 10.5" />
+      <path d="M4.5 19.5h15" />
+    </Svg>
+  );
+}
+
+export function IconPencil(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M14.5 5.5l4 4L8 20l-4.7.7L4 16z" />
+      <path d="M12.5 7.5l4 4" />
+    </Svg>
+  );
+}
+
+export function IconTrash(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4.5 6.5h15" />
+      <path d="M9 6.5V4.75A.75.75 0 019.75 4h4.5a.75.75 0 01.75.75V6.5" />
+      <path d="M6.5 6.5l.8 12.3a1.5 1.5 0 001.5 1.4h6.4a1.5 1.5 0 001.5-1.4l.8-12.3" />
+      <line x1="10" y1="10.5" x2="10" y2="16.5" />
+      <line x1="14" y1="10.5" x2="14" y2="16.5" />
+    </Svg>
+  );
+}

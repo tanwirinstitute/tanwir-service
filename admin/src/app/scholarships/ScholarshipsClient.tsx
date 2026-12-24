@@ -8,6 +8,20 @@ import { useAdminSession } from "@/lib/adminSession";
 import type { FirestoreTimestamp } from "@tanwir/shared/firestore";
 import { isOneOf } from "@tanwir/shared/guards";
 import { enrolleeNames } from "@/lib/enrolleeNames";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  IconAlertTriangle,
+  SearchInput,
+  Select,
+  StatCard,
+  StatGrid,
+  Table,
+  TableCard,
+  type IconProps,
+} from "@/components/ui";
 import SignOutButton from "../SignOutButton";
 import ScholarshipEditDialog from "./ScholarshipEditDialog";
 import type { ScholarshipRecord } from "@tanwir/shared/types/scholarship";
@@ -54,79 +68,11 @@ function initials(record: Pick<ScholarshipRecord, "firstName" | "lastName" | "em
   return (combined || record.email?.[0] || "?").toUpperCase();
 }
 
-type IconProps = { className?: string };
-
-function IconSearch({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <line x1="21" y1="21" x2="16.2" y2="16.2" />
-    </svg>
-  );
-}
-
 function IconHeart({ className }: IconProps) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 20.5s-7.5-4.6-9.7-9.2C.9 8 2.3 4.8 5.5 4c2-.5 4 .3 5.2 2 .1.1.2.3.3.4.1-.1.2-.3.3-.4 1.2-1.7 3.2-2.5 5.2-2 3.2.8 4.6 4 3.2 7.3-2.2 4.6-9.7 9.2-9.7 9.2z" />
     </svg>
-  );
-}
-
-function IconInbox({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 12h4l2 3h4l2-3h4" />
-      <path d="M5.5 5h13L21 12v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6z" />
-    </svg>
-  );
-}
-
-function IconAlertTriangle({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 4.5l9 15.5H3z" />
-      <line x1="12" y1="10" x2="12" y2="14.5" />
-      <circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function StatCard({
-  icon,
-  label,
-  value,
-  onClick,
-  active,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string | number;
-  onClick?: () => void;
-  active?: boolean;
-}) {
-  const className = ["stat-card", onClick ? "stat-card-actionable" : "", active ? "stat-card-active" : ""]
-    .filter(Boolean)
-    .join(" ");
-
-  const content = (
-    <>
-      <span className="stat-icon">{icon}</span>
-      <span className="stat-body">
-        <span className="stat-value">{value}</span>
-        <span className="stat-label">{label}</span>
-      </span>
-    </>
-  );
-
-  if (!onClick) {
-    return <div className={className}>{content}</div>;
-  }
-
-  return (
-    <button type="button" className={className} onClick={onClick} aria-pressed={active}>
-      {content}
-    </button>
   );
 }
 
@@ -296,14 +242,16 @@ export default function ScholarshipsClient() {
     return (
       <main className="dashboard-shell">
         <Image src="/logo.webp" alt="Tanwir Institute" width={37} height={40} className="brand-logo skel-logo" priority />
-        <div className="state-card state-card-error">
-          <IconAlertTriangle className="state-icon" />
-          <h2>Couldn&apos;t load scholarships</h2>
-          <p>{authError}</p>
-          <button type="button" className="login-btn" style={{ marginTop: "1rem" }} onClick={signOutAndRedirect}>
-            Back to sign in
-          </button>
-        </div>
+        <ErrorState
+          title="Couldn't load scholarships"
+          action={
+            <Button block onClick={signOutAndRedirect}>
+              Back to sign in
+            </Button>
+          }
+        >
+          {authError}
+        </ErrorState>
       </main>
     );
   }
@@ -332,7 +280,7 @@ export default function ScholarshipsClient() {
         </div>
       </header>
 
-      <div className="stat-grid">
+      <StatGrid>
         <StatCard
           icon={<IconHeart className="stat-icon-svg" />}
           label="Approved"
@@ -356,7 +304,7 @@ export default function ScholarshipsClient() {
         />
         <StatCard icon={<IconHeart className="stat-icon-svg" />} label="Covered by Zakat" value={formatMoney(summary.totalCovered)} />
         <StatCard icon={<IconAlertTriangle className="stat-icon-svg" />} label="Needs manual review" value={summary.needsReview} />
-      </div>
+      </StatGrid>
 
       <p className="dashboard-subtitle" style={{ marginTop: "-0.5rem" }}>
         &quot;Zakat-eligible&quot; and &quot;Consented&quot; are two different facts — eligible for Zakat funding vs.
@@ -368,53 +316,53 @@ export default function ScholarshipsClient() {
         total and flagged below instead of guessed at.
       </p>
 
-      <div className="filter-bar">
-        <div className="search-field">
-          <IconSearch className="search-icon" />
-          <input
-            autoFocus
-            type="text"
-            className="search-input"
-            placeholder="Search by name, email, or program…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <select
+      <FilterBar>
+        <SearchInput
+          autoFocus
+          placeholder="Search by name, email, or program…"
+          value={query}
+          onValueChange={setQuery}
+        />
+        <Select
+          aria-label="Status"
           value={statusFilter}
-          onChange={(e) => {
-            if (isOneOf(STATUS_FILTERS, e.target.value)) setStatusFilter(e.target.value);
+          onValueChange={(value) => {
+            if (isOneOf(STATUS_FILTERS, value)) setStatusFilter(value);
           }}
-        >
-          <option value="all">All statuses</option>
-          <option value="approved">Approved</option>
-          <option value="denied">Denied</option>
-        </select>
-        <select
+          options={[
+            { value: "all", label: "All statuses" },
+            { value: "approved", label: "Approved" },
+            { value: "denied", label: "Denied" },
+          ]}
+        />
+        <Select
+          aria-label="Zakat eligibility"
           value={zakatFilter}
-          onChange={(e) => {
-            if (isOneOf(ZAKAT_FILTERS, e.target.value)) setZakatFilter(e.target.value);
+          onValueChange={(value) => {
+            if (isOneOf(ZAKAT_FILTERS, value)) setZakatFilter(value);
           }}
-        >
-          <option value="all">Eligible: all</option>
-          <option value="yes">Eligible: yes</option>
-          <option value="no">Eligible: no</option>
-        </select>
-        <select
+          options={[
+            { value: "all", label: "Eligible: all" },
+            { value: "yes", label: "Eligible: yes" },
+            { value: "no", label: "Eligible: no" },
+          ]}
+        />
+        <Select
+          aria-label="Consent"
           value={consentFilter}
-          onChange={(e) => {
-            if (isOneOf(CONSENT_FILTERS, e.target.value)) setConsentFilter(e.target.value);
+          onValueChange={(value) => {
+            if (isOneOf(CONSENT_FILTERS, value)) setConsentFilter(value);
           }}
-        >
-          <option value="all">Consent: all</option>
-          <option value="yes">Consent: recorded</option>
-        </select>
-      </div>
+          options={[
+            { value: "all", label: "Consent: all" },
+            { value: "yes", label: "Consent: recorded" },
+          ]}
+        />
+      </FilterBar>
 
-      <div className="table-wrap">
+      <TableCard>
         {rows.length > 0 && (
-          <div className="table-scroll">
-            <table className="crm-table">
+          <Table>
               <thead>
                 <tr>
                   <th>Applicant</th>
@@ -486,26 +434,23 @@ export default function ScholarshipsClient() {
                       </td>
                       <td data-label="Covered by Zakat">{row.amountCovered !== null ? formatMoney(row.amountCovered) : "—"}</td>
                       <td className="col-edit">
-                        <button type="button" className="ec-btn ec-btn-sm" onClick={() => setEditing(s)}>
+                        <Button size="sm" onClick={() => setEditing(s)}>
                           Edit
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
-            </table>
-          </div>
+          </Table>
         )}
 
         {rows.length === 0 && (
-          <div className="empty-state">
-            <IconInbox className="empty-icon" />
-            <h2>No scholarships match</h2>
-            <p>{filtersActive ? "Try adjusting your search or filters." : "No scholarship applications in scope yet."}</p>
-          </div>
+          <EmptyState title="No scholarships match">
+            {filtersActive ? "Try adjusting your search or filters." : "No scholarship applications in scope yet."}
+          </EmptyState>
         )}
-      </div>
+      </TableCard>
 
       {editing && <ScholarshipEditDialog key={editing.id} record={editing} onClose={() => setEditing(null)} />}
     </main>
