@@ -3,7 +3,6 @@ import { cx } from "./cx";
 
 export type Segment<T extends string> = { value: T; label: ReactNode };
 
-/** Single-choice toggle group (the app's "radio" control). */
 export function SegmentedControl<T extends string>({
   value,
   options,
@@ -14,7 +13,6 @@ export function SegmentedControl<T extends string>({
   value: T;
   options: readonly Segment<T>[];
   onChange: (value: T) => void;
-  /** Accessible name for the group. */
   label: string;
   className?: string;
 }) {

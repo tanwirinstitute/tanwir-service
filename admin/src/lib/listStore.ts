@@ -3,7 +3,6 @@ import { errorMessage } from "@tanwir/shared/errors";
 
 export type ListState<T> = {
   data: T | null;
-  /** True while a user-visible (non-silent) load is in flight, or before the first load finishes. */
   loading: boolean;
   error: string | null;
 };
@@ -11,33 +10,24 @@ export type ListState<T> = {
 export type RefreshKey = string | number;
 
 export type ReloadOptions = {
-  /** Background refresh: don't flip `loading` or clear the current error up front. */
   silent?: boolean;
-  /** Drop the current data if this load fails. */
   clearDataOnError?: boolean;
 };
 
 export type ListStore<T> = {
   get: () => ListState<T>;
   getServer: () => ListState<T>;
-  /** Subscribing kicks off a load for the first subscriber, or whenever `key` changes. */
   subscribe: (listener: () => void, key?: RefreshKey) => () => void;
   reload: (options?: ReloadOptions) => Promise<void>;
 };
 
 type StoreOptions<T> = {
-  /** While this returns true for the latest data (and someone is subscribed), reload silently every `pollMs`. */
   pollWhile?: (data: T) => boolean;
   pollMs?: number;
 };
 
 const INITIAL = { data: null, loading: true, error: null } as const;
 
-/**
- * Tiny external store for a remotely loaded value, read with `useSyncExternalStore`.
- * Data is kept between mounts (stale-while-revalidate): a remount shows the cached
- * value immediately and refreshes it in the background.
- */
 export function createListStore<T>(fetcher: () => Promise<T>, options: StoreOptions<T> = {}): ListStore<T> {
   let state: ListState<T> = INITIAL;
   const listeners = new Set<() => void>();
@@ -99,7 +89,6 @@ export function createListStore<T>(fetcher: () => Promise<T>, options: StoreOpti
   return { get: () => state, getServer: () => INITIAL, subscribe, reload };
 }
 
-/** Read a list store; changing `key` triggers a background reload. */
 export function useListStore<T>(store: ListStore<T>, key?: RefreshKey): ListState<T> {
   const subscribe = useCallback((listener: () => void) => store.subscribe(listener, key), [store, key]);
   return useSyncExternalStore(subscribe, store.get, store.getServer);

@@ -79,27 +79,32 @@ The QR rendering (`src/app/qr/tanwirQr.ts`) is a hand-rolled SVG on top of the `
 
 ## Telemetry
 
-**Backend** — OpenTelemetry in `src/instrumentation.ts` (traces via [`@vercel/otel`](https://www.npmjs.com/package/@vercel/otel)) + `src/lib/telemetry.ts` (metrics), exporting to the **Grafana Cloud OTLP gateway**. No-op until the `GRAFANA_OTLP_*` trio is set.
+**Backend**: OpenTelemetry in `src/instrumentation.ts` (traces via [`@vercel/otel`](https://www.npmjs.com/package/@vercel/otel)) + `src/lib/telemetry.ts` (metrics), exported to **New Relic** by `packages/shared/src/otel.ts`.
 
 ```
-# Grafana Cloud → Connections → "OpenTelemetry (OTLP)": endpoint, numeric
-# instance ID, and an access-policy token with metrics:write + traces:write.
-GRAFANA_OTLP_ENDPOINT=https://otlp-gateway-<zone>.grafana.net/otlp
-GRAFANA_OTLP_INSTANCE_ID=
-GRAFANA_OTLP_TOKEN=
-OTEL_DEPLOYMENT_ENVIRONMENT=production   # optional; defaults to NODE_ENV
+NEW_RELIC_LICENSE_KEY=
+NEW_RELIC_OTLP_ENDPOINT=https://otlp.nr-data.net
+OTEL_DEPLOYMENT_ENVIRONMENT=production
 ```
 
-Custom metrics: `admin.login` (counter, tag `outcome`). The sync and Email Console metrics (`admin.course_sync.*`, `admin.contact_sync.*`, `admin.email.blast_batch`) moved to the api service with their code, keeping their names, so they now report under the `tanwir-api` service.
+- `NEW_RELIC_LICENSE_KEY`: a New Relic **ingest (license) key** (New Relic → API keys). Telemetry is a no-op while it is blank.
+- `NEW_RELIC_OTLP_ENDPOINT`: optional. Defaults to the US endpoint; EU accounts use `https://otlp.eu01.nr-data.net`.
+- `OTEL_DEPLOYMENT_ENVIRONMENT`: optional; defaults to `NODE_ENV`.
 
-**Frontend (RUM)** — [Grafana Faro](https://grafana.com/docs/grafana-cloud/monitor-applications/frontend-observability/) in `src/instrumentation-client.ts`: page-load + web-vitals timing, uncaught JS errors, session tracking, and a `route_change` event on every client navigation. No-op until the collector URL is set.
+The key is sent as the `api-key` header over OTLP/HTTP (protobuf, gzip), metrics use delta temporality, and attribute values are capped at New Relic's 4095-character limit. Setting the standard `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` directly takes precedence.
+
+Custom metrics: `admin.login` (counter, tag `outcome`). The sync and Email Console metrics (`admin.course_sync.*`, `admin.contact_sync.*`, `admin.email.blast_batch`) live in the api service and report under `tanwir-api`.
+
+**Frontend (RUM)**: the [New Relic Browser agent](https://docs.newrelic.com/docs/browser/browser-monitoring/installation/install-browser-monitoring-agent/) (`@newrelic/browser-agent`) starts in `src/instrumentation-client.ts`: page loads, Core Web Vitals, JS errors, AJAX, sessions and soft (client-side) navigations. The signed-in admin is attached with `setUserId` on login and cleared on every sign-out path via `src/lib/browserMonitoring.ts`. No-op until both values are set.
 
 ```
-# Grafana Cloud → Frontend Observability → your app → "Web SDK" config URL.
-# Public value (the app key is in the URL); safe as NEXT_PUBLIC_.
-NEXT_PUBLIC_FARO_COLLECTOR_URL=
-NEXT_PUBLIC_FARO_APP_NAME=tanwir-admin        # optional
-NEXT_PUBLIC_FARO_ENVIRONMENT=production        # optional
+NEXT_PUBLIC_NEW_RELIC_BROWSER_LICENSE_KEY=
+NEXT_PUBLIC_NEW_RELIC_APPLICATION_ID=
+NEXT_PUBLIC_NEW_RELIC_ACCOUNT_ID=
+NEXT_PUBLIC_NEW_RELIC_TRUST_KEY=
+NEXT_PUBLIC_NEW_RELIC_BEACON=
 ```
 
-> **Netlify note:** these apps run as serverless functions that freeze between requests, so under very low traffic a tail of backend spans/metrics can be delayed or dropped on flush. Faro (browser-side) is unaffected.
+Create a Browser app in New Relic (copy/paste install method) and copy from the generated snippet: `licenseKey` (the browser key, not the ingest key), `applicationID`, `accountID` and `trustKey` (defaults to the account ID). Don't paste the snippet itself; the npm agent replaces it, and `src/instrumentation-client.ts` mirrors its `NREUM.init` settings (distributed tracing, `capture_measures`, no AJAX payload capture). `NEXT_PUBLIC_NEW_RELIC_BEACON` is only needed for EU accounts (`bam.eu01.nr-data.net`). `NEXT_PUBLIC_APP_VERSION`, if set, is reported as the release.
+
+> **Netlify note:** these apps run as serverless functions that freeze between requests, so under very low traffic a tail of backend spans/metrics can be delayed or dropped on flush. The browser agent is unaffected.

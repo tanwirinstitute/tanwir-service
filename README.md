@@ -29,4 +29,4 @@ To test subdomain routing locally, add entries to `/etc/hosts` (e.g. `127.0.0.1 
 
 ## Telemetry
 
-`emailer/`, `admin/`, and `api/` ship OpenTelemetry (traces + metrics) to the **Grafana Cloud OTLP gateway** via `@vercel/otel`, and `admin/` also runs **Grafana Faro** browser RUM. Each app's `## Telemetry` README section has the setup; all of it is a no-op until the `GRAFANA_OTLP_*` env trio (and, for Faro, `NEXT_PUBLIC_FARO_COLLECTOR_URL`) is populated on the deploy. The gateway (`/`) is not instrumented.
+`emailer/`, `admin/`, and `api/` ship OpenTelemetry (traces + metrics) to **New Relic** over OTLP via `@vercel/otel`, and `admin/` also runs the **New Relic Browser** agent. Each app's `## Telemetry` README section has the setup; all of it is a no-op until `NEW_RELIC_LICENSE_KEY` (and, for the browser agent, `NEXT_PUBLIC_NEW_RELIC_BROWSER_LICENSE_KEY` + `NEXT_PUBLIC_NEW_RELIC_APPLICATION_ID`) is populated on the deploy. The gateway (`/`) is not instrumented.

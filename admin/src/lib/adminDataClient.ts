@@ -15,6 +15,7 @@ import { z } from "zod";
 import { getClientAuth, getClientDb } from "@/lib/firebaseClient";
 import { apiFetch } from "@/lib/tanwirApiClient";
 import { endSession } from "@/lib/adminSession";
+import { AdminDataError, isAuthFailure } from "@/lib/adminDataShared";
 import {
   cacheVersionsSchema,
   isDataset,
@@ -29,8 +30,6 @@ import {
   reviveWire,
   type FirestoreValue,
   type JsonValue,
-  type WireOp,
-  type WireTimestamp,
 } from "@tanwir/shared/firestore";
 import { errorMessage } from "@tanwir/shared/errors";
 import type { PickupRequest } from "@tanwir/shared/types/student";
@@ -38,20 +37,7 @@ import type { ScholarshipPatch } from "@tanwir/shared/types/scholarship";
 
 export type { Dataset, DatasetRow };
 
-export const wire = {
-  timestamp: (value: Timestamp): WireTimestamp => ({ __ts: value.toMillis() }),
-  serverTimestamp: (): WireOp => ({ __op: "serverTimestamp" }),
-  deleteField: (): WireOp => ({ __op: "delete" }),
-};
-
-export class AdminDataError extends Error {
-  constructor(
-    message: string,
-    readonly status: number | null
-  ) {
-    super(message);
-  }
-}
+export { wire, AdminDataError, isAuthFailure, datasetStatus } from "@/lib/adminDataShared";
 
 const rowsResponseSchema = z.object({ rows: z.array(jsonValueSchema) });
 const rowResponseSchema = z.object({ row: jsonValueSchema.nullable() });
@@ -156,10 +142,9 @@ class AdminDataStore {
   private set<D extends Dataset>(dataset: D, entry: Entry<D>): void {
     this.entries = { ...this.entries, [dataset]: entry };
     this.notify(dataset);
-    if (entry.error?.status === 401 || entry.error?.status === 403) this.endSession();
+    if (isAuthFailure(entry.error)) this.endSession();
   }
 
-  // Lives for the app's lifetime (the store is created once in the root layout).
   private watchAuth(): void {
     if (this.watchingAuth) return;
     this.watchingAuth = true;
@@ -171,8 +156,6 @@ class AdminDataStore {
     });
   }
 
-  // The server rejected our session: sign out everywhere. useAdminSession then sees
-  // no user and redirects to /login.
   private endSession(): void {
     if (this.endingSession) return;
     this.endingSession = true;

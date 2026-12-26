@@ -1,29 +1,35 @@
-import { faro, getWebInstrumentations, initializeFaro } from "@grafana/faro-web-sdk";
+import { BrowserAgent } from "@newrelic/browser-agent/loaders/browser-agent";
+import { readBrowserMonitoringConfig, registerBrowserAgent } from "@/lib/browserMonitoring";
 
-const collectorUrl = process.env.NEXT_PUBLIC_FARO_COLLECTOR_URL;
+const config = readBrowserMonitoringConfig();
 
-if (collectorUrl && typeof window !== "undefined") {
+if (config && typeof window !== "undefined") {
   try {
-    initializeFaro({
-      url: collectorUrl,
-      app: {
-        name: process.env.NEXT_PUBLIC_FARO_APP_NAME || "tanwir-admin",
-        version: process.env.NEXT_PUBLIC_APP_VERSION || undefined,
-        environment: process.env.NEXT_PUBLIC_FARO_ENVIRONMENT || "production",
+    const agent = new BrowserAgent({
+      init: {
+        browser_consent_mode: { enabled: false },
+        privacy: { cookies_enabled: true },
+        distributed_tracing: { enabled: true },
+        performance: { capture_measures: true },
+        ajax: { deny_list: [config.beacon], capture_payloads: "none" },
       },
-      instrumentations: getWebInstrumentations(),
+      info: {
+        beacon: config.beacon,
+        errorBeacon: config.beacon,
+        licenseKey: config.licenseKey,
+        applicationID: config.applicationID,
+        sa: 1,
+      },
+      loader_config: {
+        accountID: config.accountID,
+        trustKey: config.trustKey,
+        agentID: config.applicationID,
+        licenseKey: config.licenseKey,
+        applicationID: config.applicationID,
+      },
     });
-  } catch (err) {
-    console.error("Faro init failed:", err);
-  }
-}
-
-export function onRouterTransitionStart(
-  url: string,
-  navigationType: "push" | "replace" | "traverse"
-) {
-  try {
-    faro?.api?.pushEvent("route_change", { url, navigationType });
-  } catch {
+    registerBrowserAgent(agent, config);
+  } catch (error) {
+    console.error("New Relic browser agent failed to start:", error);
   }
 }

@@ -3,11 +3,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { redirect, useRouter } from "next/navigation";
 import { onAuthStateChanged, signOut as firebaseSignOut, type User } from "firebase/auth";
+import { clearUser } from "@/lib/browserMonitoring";
 import { getClientAuth } from "@/lib/firebaseClient";
 
-// Firebase auth exposed as an external store, so components read it during render
-// instead of mirroring it into state from an effect.
-// Snapshot: undefined = auth not resolved yet, null = signed out, User = signed in.
 let authResolved = false;
 
 function subscribeAuth(onChange: () => void): () => void {
@@ -29,17 +27,12 @@ export function useAuthUser(): User | null | undefined {
   return useSyncExternalStore(subscribeAuth, getAuthSnapshot, getServerAuthSnapshot);
 }
 
-/** Clears the server session cookie and the Firebase client session. */
 export async function endSession(): Promise<void> {
   await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
   await firebaseSignOut(getClientAuth()).catch(() => {});
+  clearUser();
 }
 
-/**
- * Auth gate for admin pages. Redirects to /login during render once Firebase reports
- * no user. A 401/403 from the data store ends the session (see adminDataClient), which
- * flips the user to null and lands here, so pages don't need to watch for it.
- */
 export function useAdminSession(path: string) {
   const router = useRouter();
   const user = useAuthUser();

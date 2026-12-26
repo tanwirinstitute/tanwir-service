@@ -21,23 +21,23 @@ Every `POST /api/send-*` endpoint requires `Authorization: Bearer <MAIL_API_TOKE
 
 ## Telemetry
 
-OpenTelemetry is wired up in `src/instrumentation.ts` (traces via [`@vercel/otel`](https://www.npmjs.com/package/@vercel/otel)) and `src/lib/telemetry.ts` (metrics), both exporting to the **Grafana Cloud OTLP gateway**. Traces cover Next.js route handlers, RSC renders, and outbound `fetch` (i.e. the Gmail API calls). It's a no-op until the `GRAFANA_OTLP_*` trio is set, so local dev and preview builds export nothing.
+OpenTelemetry is wired up in `src/instrumentation.ts` (traces via [`@vercel/otel`](https://www.npmjs.com/package/@vercel/otel)) and `src/lib/telemetry.ts` (metrics), exported to **New Relic** by `packages/shared/src/otel.ts`. Traces cover Next.js route handlers, RSC renders, and outbound `fetch` (the Gmail API calls). Local dev and preview builds export nothing while the key is blank.
 
 Add to `.env`:
 
 ```
-# Grafana Cloud → Connections → "OpenTelemetry (OTLP)" — copy the endpoint,
-# the numeric instance ID, and an access-policy token with metrics:write +
-# traces:write. Leave any of the three blank to disable telemetry.
-GRAFANA_OTLP_ENDPOINT=https://otlp-gateway-<zone>.grafana.net/otlp
-GRAFANA_OTLP_INSTANCE_ID=
-GRAFANA_OTLP_TOKEN=
-OTEL_DEPLOYMENT_ENVIRONMENT=production   # optional; defaults to NODE_ENV
+NEW_RELIC_LICENSE_KEY=
+NEW_RELIC_OTLP_ENDPOINT=https://otlp.nr-data.net
+OTEL_DEPLOYMENT_ENVIRONMENT=production
 ```
 
-The trio is built into an HTTP Basic auth header for you (`instanceID:token`, base64). You can instead set the standard `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` directly and they'll take precedence.
+- `NEW_RELIC_LICENSE_KEY`: a New Relic **ingest (license) key** (New Relic → API keys). Telemetry is a no-op while it is blank.
+- `NEW_RELIC_OTLP_ENDPOINT`: optional. Defaults to the US endpoint; EU accounts use `https://otlp.eu01.nr-data.net`.
+- `OTEL_DEPLOYMENT_ENVIRONMENT`: optional; defaults to `NODE_ENV`.
 
-Custom metrics (OTLP → Grafana Cloud Prometheus), on top of the request/duration data Grafana can derive from traces:
+The key is sent as the `api-key` header over OTLP/HTTP (protobuf, gzip), metrics use delta temporality, and attribute values are capped at New Relic's 4095-character limit. Setting the standard `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` directly takes precedence.
+
+Custom metrics (OTLP → New Relic dimensional metrics), on top of the request/duration data New Relic derives from traces:
 
 - `email.gmail.send` — counter per individual Gmail send from `POST /api/send-blast-email`, tagged `outcome` (`sent` / `failed`) and, on failure, `reason` (the Gmail slug: `rateLimitExceeded`, `userRateLimitExceeded` — transient; `dailyLimitExceeded` — a hard 24h stop). This is the one to chart when the Email Console starts throwing 403s.
 - `email.gmail.send.duration` — histogram (ms) of a single send, same tags.

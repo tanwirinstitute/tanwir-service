@@ -2,24 +2,16 @@
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
-import { signOut } from "firebase/auth";
-import { faro } from "@grafana/faro-web-sdk";
-import { getClientAuth } from "@/lib/firebaseClient";
+import { endSession } from "@/lib/adminSession";
 import { Button } from "@/components/ui";
 
-/** `className` is for layout/spacing only. */
 export default function SignOutButton({ className }: { className?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
   const onClick = useCallback(async () => {
     setBusy(true);
-    await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-    await signOut(getClientAuth()).catch(() => {});
-    try {
-      faro?.api?.resetUser();
-    } catch {
-    }
+    await endSession();
     router.replace("/login");
   }, [router]);
 

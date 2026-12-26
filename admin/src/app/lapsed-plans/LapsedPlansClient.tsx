@@ -1,243 +1,60 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import Image from "next/image";
-import Link from "next/link";
-import {
-  Alert,
-  Button,
-  EmptyState,
-  ErrorState,
-  FilterBar,
-  IconUsers,
-  SearchInput,
-  SegmentedControl,
-  Select,
-  StatCard,
-  StatGrid,
-  Table,
-  TableCard,
-  type IconProps,
-  type Segment,
-} from "@/components/ui";
-import SignOutButton from "../SignOutButton";
-import { downloadBlob } from "../dashboard/exportAttendance";
-import type { LapsedPlan, LapsedPlansReport } from "@tanwir/shared/types/lapsedPlans";
-
-function formatMoney(value: number): string {
-  return value.toLocaleString(undefined, { style: "currency", currency: "USD" });
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
-
-function daysUntil(iso: string): number {
-  return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
-}
-
-type StatusFilter = "all" | LapsedPlan["status"];
-
-const STATUS_FILTERS: Segment<StatusFilter>[] = [
-  { value: "all", label: "All" },
-  { value: "at-risk", label: "At risk" },
-  { value: "cancelled", label: "Cancelled" },
-];
-
-function fullName(plan: LapsedPlan): string {
-  return [plan.firstName, plan.lastName].filter(Boolean).join(" ");
-}
-
-function initials(plan: LapsedPlan): string {
-  const combined = [plan.firstName?.trim()?.[0], plan.lastName?.trim()?.[0]].filter(Boolean).join("");
-  return (combined || plan.email[0] || "?").toUpperCase();
-}
-
-function csvCell(value: string | number | null): string {
-  const text = value === null ? "" : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-function IconClock({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M12 7.5V12l3 2" />
-    </svg>
-  );
-}
-
-function IconWallet({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="6" width="18" height="13" rx="2" />
-      <path d="M16 12.5h2" />
-      <path d="M3 9.5h18" />
-    </svg>
-  );
-}
+import type { LapsedPlansReport } from "@tanwir/shared/types/lapsedPlans";
+import { Alert, Button, EmptyState, Table, TableCard } from "@/components/ui";
+import { PageError, PageShell } from "@/components/page";
+import { useLapsedPlans } from "./_lib/useLapsedPlans";
+import LapsedPlanStats from "./_components/LapsedPlanStats";
+import LapsedPlanFilters from "./_components/LapsedPlanFilters";
+import LapsedPlanRow from "./_components/LapsedPlanRow";
 
 export default function LapsedPlansClient({ report, error }: { report: LapsedPlansReport | null; error: string | null }) {
-  const [query, setQuery] = useState("");
-  const [product, setProduct] = useState("all");
-  const [status, setStatus] = useState<StatusFilter>("all");
-
-  const products = useMemo(() => [...new Set(report?.plans.map((p) => p.courseLabel) ?? [])].sort(), [report]);
-
-  const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return (report?.plans ?? []).filter(
-      (p) =>
-        (product === "all" || p.courseLabel === product) &&
-        (status === "all" || p.status === status) &&
-        (!needle || [fullName(p), p.email, p.phone ?? ""].some((field) => field.toLowerCase().includes(needle)))
-    );
-  }, [report, query, product, status]);
-
-  const atRiskCount = report?.plans.filter((p) => p.status === "at-risk").length ?? 0;
-  const cancelledCount = (report?.plans.length ?? 0) - atRiskCount;
-  const outstanding = rows.reduce((sum, p) => sum + p.expectedTotal - p.amountPaid, 0);
-
-  const handleExport = useCallback(() => {
-    const header = ["Status", "Name", "Email", "Phone", "Course", "Semester", "Installments paid", "Installment", "Paid", "Full price", "Outstanding", "Last payment", "Missed payment", "Cancels on"];
-    const lines = rows.map((p) =>
-      [
-        p.status === "at-risk" ? "At risk" : "Cancelled",
-        fullName(p),
-        p.email,
-        p.phone,
-        p.courseLabel,
-        p.semester,
-        p.installmentsPaid,
-        p.installmentAmount.toFixed(2),
-        p.amountPaid.toFixed(2),
-        p.expectedTotal.toFixed(2),
-        (p.expectedTotal - p.amountPaid).toFixed(2),
-        p.lastPaymentOn.slice(0, 10),
-        p.missedPaymentOn.slice(0, 10),
-        p.cancelsOn.slice(0, 10),
-      ]
-        .map(csvCell)
-        .join(",")
-    );
-    const csv = [header.join(","), ...lines].join("\n");
-    downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `lapsed-payment-plans-${report?.academicYear}.csv`);
-  }, [rows, report]);
+  const { filters, products, rows, stats, exportCsv } = useLapsedPlans(report);
 
   if (error || !report) {
-    return (
-      <main className="dashboard-shell">
-        <Image src="/logo.webp" alt="Tanwir Institute" width={37} height={40} className="brand-logo skel-logo" priority />
-        <ErrorState title="Couldn't load payment plans from Squarespace">{error}</ErrorState>
-      </main>
-    );
+    return <PageError title="Couldn't load payment plans from Squarespace" message={error} />;
   }
 
   return (
-    <main className="dashboard-shell">
-      <header className="dashboard-header">
-        <Link href="/" className="brand brand-link">
-          <Image src="/logo.webp" alt="Tanwir Institute" width={37} height={40} className="brand-logo" priority />
-          <div>
-            <h1>Lapsed Payment Plans</h1>
-            <p className="dashboard-subtitle">
-              {report.academicYear} plans with a missed installment. Squarespace cancels a plan 15 days after a missed payment.
-            </p>
-          </div>
-        </Link>
-        <div className="dashboard-header-actions">
-          <Button
-            onClick={handleExport}
-            disabled={rows.length === 0}
-            title="Exports the students currently shown below as a CSV"
-          >
-            Export CSV
-          </Button>
-          <SignOutButton />
-        </div>
-      </header>
-
-      <StatGrid>
-        <StatCard icon={<IconClock className="stat-icon-svg" />} label="At risk: reach out" value={atRiskCount} />
-        <StatCard icon={<IconUsers className="stat-icon-svg" />} label="Cancelled: fix manually" value={cancelledCount} />
-        <StatCard icon={<IconWallet className="stat-icon-svg" />} label="Outstanding" value={formatMoney(outstanding)} />
-      </StatGrid>
+    <PageShell
+      title="Lapsed Payment Plans"
+      subtitle={`${report.academicYear} plans with a missed installment. Squarespace cancels a plan 15 days after a missed payment.`}
+      actions={
+        <Button onClick={exportCsv} disabled={rows.length === 0} title="Exports the students currently shown below as a CSV">
+          Export CSV
+        </Button>
+      }
+    >
+      <LapsedPlanStats stats={stats} />
 
       {report.productsMissingListPrice.length > 0 && (
         <Alert tone="warning">
-            Not checked, because these courses have no list price in <code>coursePricing.ts</code>:{" "}
-            {report.productsMissingListPrice.join(", ")}.
-          </Alert>
+          Not checked, because these courses have no list price in <code>coursePricing.ts</code>:{" "}
+          {report.productsMissingListPrice.join(", ")}.
+        </Alert>
       )}
 
-      <FilterBar>
-        <SearchInput placeholder="Search by name, email, or phone…" value={query} onValueChange={setQuery} />
-        <SegmentedControl label="Plan status" value={status} options={STATUS_FILTERS} onChange={setStatus} />
-        <Select
-          aria-label="Course"
-          value={product}
-          onValueChange={setProduct}
-          options={[{ value: "all", label: "All courses" }, ...products.map((name) => ({ value: name, label: name }))]}
-        />
-      </FilterBar>
+      <LapsedPlanFilters products={products} {...filters} />
 
       <TableCard>
         {rows.length > 0 ? (
           <Table>
-              <thead>
-                <tr>
-                  <th>Status</th>
-                  <th>Student</th>
-                  <th>Phone</th>
-                  <th>Course</th>
-                  <th>Paid</th>
-                  <th>Outstanding</th>
-                  <th>Missed payment</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((p) => (
-                  <tr key={p.lineItemId} className="student-tr">
-                    <td data-label="Status">
-                      <span className={p.status === "at-risk" ? "status-pill warn" : "status-pill danger"}>
-                        <span className="status-dot" aria-hidden="true" />
-                        {p.status === "at-risk" ? `${daysUntil(p.cancelsOn)} days left` : "Cancelled"}
-                      </span>
-                      <div className="student-email">
-                        {p.status === "at-risk" ? `Cancels ${formatDate(p.cancelsOn)}` : `On ${formatDate(p.cancelsOn)}`}
-                      </div>
-                    </td>
-                    <td className="col-student">
-                      <div className="student-identity">
-                        <span className="avatar" aria-hidden="true">
-                          {initials(p)}
-                        </span>
-                        <div>
-                          <div className="student-name">{fullName(p) || p.email}</div>
-                          <div className="student-email">{p.email}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="col-phone" data-label="Phone">
-                      {p.phone || "—"}
-                    </td>
-                    <td data-label="Course">
-                      {p.courseLabel}
-                    </td>
-                    <td data-label="Paid">
-                      {formatMoney(p.amountPaid)} of {formatMoney(p.expectedTotal)}
-                      <div className="student-email">
-                        {p.installmentsPaid} × {formatMoney(p.installmentAmount)}
-                      </div>
-                    </td>
-                    <td data-label="Outstanding">{formatMoney(p.expectedTotal - p.amountPaid)}</td>
-                    <td data-label="Missed payment">
-                      {formatDate(p.missedPaymentOn)}
-                      <div className="student-email">Last paid {formatDate(p.lastPaymentOn)}</div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Student</th>
+                <th>Phone</th>
+                <th>Course</th>
+                <th>Paid</th>
+                <th>Outstanding</th>
+                <th>Missed payment</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((plan) => (
+                <LapsedPlanRow key={plan.lineItemId} plan={plan} />
+              ))}
+            </tbody>
           </Table>
         ) : (
           <EmptyState title={report.plans.length === 0 ? "No missed payments" : "No students match"}>
@@ -247,6 +64,6 @@ export default function LapsedPlansClient({ report, error }: { report: LapsedPla
           </EmptyState>
         )}
       </TableCard>
-    </main>
+    </PageShell>
   );
 }

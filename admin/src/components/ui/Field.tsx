@@ -2,7 +2,6 @@ import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttribu
 import { cx } from "./cx";
 import { IconChevronDown, IconSearch } from "./icons";
 
-/** Uppercase label + control + optional hint. Wrap any form control in it. */
 export function Field({
   label,
   hint,
@@ -30,14 +29,12 @@ export function Field({
 export type SelectOption = { value: string; label: ReactNode; disabled?: boolean };
 
 export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange"> & {
-  /** Visible label. Without it, pass `aria-label`. */
   label?: ReactNode;
   options?: SelectOption[];
   onValueChange?: (value: string) => void;
   onChange?: SelectHTMLAttributes<HTMLSelectElement>["onChange"];
 };
 
-/** The one dropdown for the app. Pass `options`, or `<option>` children for custom rendering. */
 export function Select({ label, options, onValueChange, onChange, className, id, children, ...rest }: SelectProps) {
   const autoId = useId();
   const selectId = id ?? autoId;
@@ -71,11 +68,9 @@ export function Select({ label, options, onValueChange, onChange, className, id,
 
 export type TextInputProps = InputHTMLAttributes<HTMLInputElement> & {
   onValueChange?: (value: string) => void;
-  /** Monospace + compact, for codes like hex colours. */
   mono?: boolean;
 };
 
-/** The one text input for the app. */
 export function TextInput({ className, onChange, onValueChange, mono, type = "text", ...rest }: TextInputProps) {
   return (
     <input
@@ -90,7 +85,6 @@ export function TextInput({ className, onChange, onValueChange, mono, type = "te
   );
 }
 
-/** TextInput with a leading search icon; grows to fill a FilterBar. */
 export function SearchInput({ className, ...rest }: TextInputProps) {
   return (
     <div className={cx("ui-search", className)}>
@@ -104,7 +98,6 @@ export type TextAreaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
   onValueChange?: (value: string) => void;
 };
 
-/** Multi-line TextInput; same surface, vertical resize only. */
 export function TextArea({ className, onChange, onValueChange, rows = 3, ...rest }: TextAreaProps) {
   return (
     <textarea

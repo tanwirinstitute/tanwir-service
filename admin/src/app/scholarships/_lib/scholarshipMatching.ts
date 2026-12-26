@@ -91,17 +91,14 @@ export interface CourseDiscountLine {
 }
 
 export interface CoursePurchase {
-  id: string;
   productName: string;
   courseLabel: string;
   semester: string | null;
-  pricePaidValue: number;
   discountLines: CourseDiscountLine[];
   enrolleeNames: string[];
 }
 
 export interface FaidRedemption {
-  courseId: string;
   productName: string;
   courseLabel: string;
   semester: string | null;
@@ -118,7 +115,6 @@ export function extractFaidRedemptions(courses: CoursePurchase[]): FaidRedemptio
       const faid = parseFaidPromoCode(line.promoCode);
       if (!faid) continue;
       out.push({
-        courseId: course.id,
         productName: course.productName,
         courseLabel: course.courseLabel,
         semester: course.semester,
@@ -187,8 +183,4 @@ export function committedAmount(redemption: FaidRedemption): number | null {
   const listPrice = getCourseListPrice(redemption.productName, redemption.semester);
   if (listPrice === null) return null;
   return (listPrice * redemption.faid.percentage) / 100;
-}
-
-export function formatMoney(value: number): string {
-  return value.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 }

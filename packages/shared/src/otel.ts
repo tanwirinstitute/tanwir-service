@@ -2,19 +2,20 @@ import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { AggregationTemporality, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { registerOTel, type Configuration } from "@vercel/otel";
 
-interface GrafanaOtlpTarget {
+const NEW_RELIC_US_OTLP_ENDPOINT = "https://otlp.nr-data.net";
+const NEW_RELIC_ATTRIBUTE_VALUE_LIMIT = "4095";
+
+interface NewRelicOtlpTarget {
   endpoint: string;
   headers: Record<string, string>;
 }
 
-function resolveTarget(): GrafanaOtlpTarget | null {
-  const endpoint = process.env.GRAFANA_OTLP_ENDPOINT?.replace(/\/+$/, "");
-  const instanceId = process.env.GRAFANA_OTLP_INSTANCE_ID;
-  const token = process.env.GRAFANA_OTLP_TOKEN;
-  if (!endpoint || !instanceId || !token) return null;
+function resolveNewRelicTarget(): NewRelicOtlpTarget | null {
+  const licenseKey = process.env.NEW_RELIC_LICENSE_KEY;
+  if (!licenseKey) return null;
 
-  const auth = Buffer.from(`${instanceId}:${token}`).toString("base64");
-  return { endpoint, headers: { Authorization: `Basic ${auth}` } };
+  const endpoint = (process.env.NEW_RELIC_OTLP_ENDPOINT || NEW_RELIC_US_OTLP_ENDPOINT).replace(/\/+$/, "");
+  return { endpoint, headers: { "api-key": licenseKey } };
 }
 
 function buildOtelConfig(serviceName: string): Configuration {
@@ -24,12 +25,15 @@ function buildOtelConfig(serviceName: string): Configuration {
       process.env.OTEL_DEPLOYMENT_ENVIRONMENT ?? process.env.NODE_ENV ?? "development",
   };
 
-  const target = resolveTarget();
+  const target = resolveNewRelicTarget();
   if (!target) return { serviceName, attributes };
 
   process.env.OTEL_EXPORTER_OTLP_ENDPOINT ||= target.endpoint;
   process.env.OTEL_EXPORTER_OTLP_PROTOCOL ||= "http/protobuf";
-  process.env.OTEL_EXPORTER_OTLP_HEADERS ||= `Authorization=${target.headers.Authorization}`;
+  process.env.OTEL_EXPORTER_OTLP_HEADERS ||= `api-key=${target.headers["api-key"]}`;
+  process.env.OTEL_EXPORTER_OTLP_COMPRESSION ||= "gzip";
+  process.env.OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT ||= NEW_RELIC_ATTRIBUTE_VALUE_LIMIT;
+  process.env.OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT ||= NEW_RELIC_ATTRIBUTE_VALUE_LIMIT;
 
   const metricExporter = new OTLPMetricExporter({
     url: `${target.endpoint}/v1/metrics`,

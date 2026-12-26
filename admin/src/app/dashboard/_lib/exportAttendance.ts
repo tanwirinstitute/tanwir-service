@@ -1,6 +1,8 @@
 import { courseLabelParts } from "@tanwir/shared/courseDisplay";
+import { groupBy } from "@/lib/collections";
 import { semesterRank } from "@/lib/courseSessions";
 import { enrolleeNames } from "@/lib/enrolleeNames";
+import { displayName } from "@/lib/people";
 
 export interface AttendanceSessionEntry {
   productName: string;
@@ -35,6 +37,12 @@ interface CourseGroup {
   rows: RosterRow[];
 }
 
+interface RosterEntry {
+  student: AttendanceStudent;
+  session: AttendanceSessionEntry;
+  courseName: string;
+}
+
 const INVALID_SHEET_CHARS = /[\\/?*[\]:]/g;
 const MAX_SHEET_NAME_LENGTH = 31;
 
@@ -59,37 +67,34 @@ function uniqueSheetName(base: string, used: Set<string>): string {
   }
 }
 
-function studentName(student: AttendanceStudent): string {
-  return [student.firstName, student.lastName].filter(Boolean).join(" ").trim() || student.email;
+function sessionCourseName(session: AttendanceSessionEntry): string {
+  const { course, section } = courseLabelParts(session.productName, session.variantOptions);
+  return [course, section].filter(Boolean).join(" ");
+}
+
+function rosterRows({ student, session }: RosterEntry): RosterRow[] {
+  const names = enrolleeNames(session.formResponses);
+  return (names.length > 0 ? names : [displayName(student)]).map((name) => ({
+    name,
+    email: student.email,
+    phone: student.phone || "",
+    gender: session.gender || "",
+    studentType: session.studentType || "",
+  }));
 }
 
 function groupForAttendance(students: AttendanceStudent[]): CourseGroup[] {
-  const groups = new Map<string, CourseGroup>();
+  const entries = students.flatMap((student) =>
+    student.matchingSessions.map((session) => ({ student, session, courseName: sessionCourseName(session) }))
+  );
+  const groups = groupBy(entries, (entry) => `${entry.courseName}__${entry.session.academicYear}__${entry.session.semester}`);
 
-  for (const student of students) {
-    for (const session of student.matchingSessions) {
-      const { course, section } = courseLabelParts(session.productName, session.variantOptions);
-      const courseName = [course, section].filter(Boolean).join(" ");
-      const key = `${courseName}__${session.academicYear}__${session.semester}`;
-      let group = groups.get(key);
-      if (!group) {
-        group = { courseName, semester: session.semester, academicYear: session.academicYear, rows: [] };
-        groups.set(key, group);
-      }
-      const names = enrolleeNames(session.formResponses);
-      for (const name of names.length > 0 ? names : [studentName(student)]) {
-        group.rows.push({
-          name,
-          email: student.email,
-          phone: student.phone || "",
-          gender: session.gender || "",
-          studentType: session.studentType || "",
-        });
-      }
-    }
-  }
-
-  return Array.from(groups.values()).sort((a, b) => {
+  return Array.from(groups.values(), (items) => ({
+    courseName: items[0].courseName,
+    semester: items[0].session.semester,
+    academicYear: items[0].session.academicYear,
+    rows: items.flatMap(rosterRows),
+  })).sort((a, b) => {
     if (a.academicYear !== b.academicYear) return b.academicYear.localeCompare(a.academicYear);
     if (a.courseName !== b.courseName) return a.courseName.localeCompare(b.courseName);
     return semesterRank(a.semester) - semesterRank(b.semester);
@@ -133,15 +138,4 @@ export async function buildAttendanceWorkbook(students: AttendanceStudent[]): Pr
 
   const buffer = await workbook.xlsx.writeBuffer();
   return new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-}
-
-export function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
 }

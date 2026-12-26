@@ -1,11 +1,3 @@
-/*
- * Base UI components. Every control in the app renders through src/components/ui,
- * so these are the only rules that style buttons, selects, inputs and segmented controls.
- * Colors come from the tokens in app/globals.css (light + dark).
- */
-
-/* ---------- Button ---------- */
-
 .ui-btn {
   display: inline-flex;
   align-items: center;
@@ -66,7 +58,6 @@
   padding: 0.4rem;
 }
 
-/* secondary (default) */
 .ui-btn-secondary {
   color: var(--gray-700);
   background: var(--surface);
@@ -88,7 +79,6 @@
   background: var(--brand-tint-strong);
 }
 
-/* primary */
 .ui-btn-primary {
   color: var(--on-brand);
   background: var(--brand-green);
@@ -100,7 +90,6 @@
   border-color: var(--brand-green-light);
 }
 
-/* danger */
 .ui-btn-danger {
   color: var(--danger-text);
   background: var(--surface);
@@ -112,7 +101,6 @@
   border-color: var(--danger);
 }
 
-/* ghost: no chrome until hovered (toolbars, icon actions) */
 .ui-btn-ghost {
   color: var(--gray-600);
   background: transparent;
@@ -128,7 +116,6 @@
   background: var(--brand-green-tint);
 }
 
-/* ghost-danger: icon-only delete actions */
 .ui-btn-ghost-danger {
   color: var(--gray-500);
   background: transparent;
@@ -139,14 +126,11 @@
   background: var(--danger-bg);
 }
 
-/* icons passed as IconButton children */
 .ui-btn-icon-only > svg {
   width: 1rem;
   height: 1rem;
   flex-shrink: 0;
 }
-
-/* ---------- Field ---------- */
 
 .ui-field {
   display: flex;
@@ -175,8 +159,6 @@
   min-width: 200px;
   max-width: 360px;
 }
-
-/* ---------- Input / Select shared surface ---------- */
 
 .ui-input,
 .ui-select select {
@@ -222,8 +204,6 @@
   resize: vertical;
 }
 
-/* ---------- Select ---------- */
-
 .ui-select {
   position: relative;
   display: flex;
@@ -246,8 +226,6 @@
   color: var(--gray-400);
   pointer-events: none;
 }
-
-/* ---------- Search ---------- */
 
 .ui-search {
   position: relative;
@@ -273,8 +251,6 @@
   color: var(--gray-400);
   pointer-events: none;
 }
-
-/* ---------- Segmented control ---------- */
 
 .ui-segmented {
   display: inline-flex;
@@ -317,8 +293,6 @@
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
-/* ---------- Stack / Label / Hint ---------- */
-
 .ui-stack {
   display: flex;
   flex-direction: column;
@@ -351,8 +325,6 @@
   font-size: 0.78rem;
   color: var(--gray-500);
 }
-
-/* ---------- Alert ---------- */
 
 .ui-alert {
   display: flex;
@@ -400,8 +372,6 @@
   border-color: var(--brand-tint-strong);
 }
 
-/* ---------- Loading ---------- */
-
 .ui-loading {
   display: flex;
   align-items: center;
@@ -416,31 +386,25 @@
   height: 1rem;
 }
 
-/* ---------- States ---------- */
-
 .state-card-action {
   margin-top: 1rem;
 }
 
-/* header actions (sign out etc.) sit centred against the brand block */
 .dashboard-header-actions {
   align-self: center;
 }
 
-/* iOS zooms into inputs under 16px */
 @media (max-width: 860px) {
   .ui-input,
   .ui-select select {
     font-size: 16px;
   }
 
-  /* materials pickup toggle spans the stacked mobile row */
   .col-materials .ui-btn {
     width: 100%;
   }
 }
 
-/* matches the filter-bar stacking breakpoint in globals.css */
 @media (max-width: 700px) {
   .ui-search {
     flex: 0 0 auto;

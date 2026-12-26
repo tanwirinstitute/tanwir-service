@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/session";
-import SignOutButton from "./SignOutButton";
+import { SignOutButton } from "@/components/page";
 
 export const dynamic = "force-dynamic";
 

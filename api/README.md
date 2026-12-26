@@ -87,20 +87,21 @@ curl -X POST http://localhost:3005/api/discount-codes \
 
 ## Telemetry
 
-OpenTelemetry in `src/instrumentation.ts` (traces via [`@vercel/otel`](https://www.npmjs.com/package/@vercel/otel)) + `src/lib/telemetry.ts` (metrics), exporting to the **Grafana Cloud OTLP gateway**. Traces cover route handlers and outbound `fetch` (the Squarespace Discounts API). No-op until the `GRAFANA_OTLP_*` trio is set.
+OpenTelemetry in `src/instrumentation.ts` (traces via [`@vercel/otel`](https://www.npmjs.com/package/@vercel/otel)) + `src/lib/telemetry.ts` (metrics), exported to **New Relic** by `packages/shared/src/otel.ts`. Traces cover route handlers and outbound `fetch` (the Squarespace Discounts API).
 
 Add to `.env`:
 
 ```
-# Grafana Cloud → Connections → "OpenTelemetry (OTLP)": endpoint, numeric
-# instance ID, and an access-policy token with metrics:write + traces:write.
-GRAFANA_OTLP_ENDPOINT=https://otlp-gateway-<zone>.grafana.net/otlp
-GRAFANA_OTLP_INSTANCE_ID=
-GRAFANA_OTLP_TOKEN=
-OTEL_DEPLOYMENT_ENVIRONMENT=production   # optional; defaults to NODE_ENV
+NEW_RELIC_LICENSE_KEY=
+NEW_RELIC_OTLP_ENDPOINT=https://otlp.nr-data.net
+OTEL_DEPLOYMENT_ENVIRONMENT=production
 ```
 
-Or set the standard `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` directly — those win over the trio.
+- `NEW_RELIC_LICENSE_KEY`: a New Relic **ingest (license) key** (New Relic → API keys). Telemetry is a no-op while it is blank.
+- `NEW_RELIC_OTLP_ENDPOINT`: optional. Defaults to the US endpoint; EU accounts use `https://otlp.eu01.nr-data.net`.
+- `OTEL_DEPLOYMENT_ENVIRONMENT`: optional; defaults to `NODE_ENV`.
+
+The key is sent as the `api-key` header over OTLP/HTTP (protobuf, gzip), metrics use delta temporality, and attribute values are capped at New Relic's 4095-character limit. Setting the standard `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` directly takes precedence.
 
 Custom metric: `api.discount_code.create` — counter per `POST /api/discount-codes`, tagged `outcome` (`created` / `rejected` = Squarespace 4xx / `error`).
 

@@ -1,6 +1,6 @@
 "use client";
 
-import type { z } from "zod";
+import { z } from "zod";
 import { getClientAuth } from "@/lib/firebaseClient";
 import { apiFailureMessage, jsonValueSchema } from "@tanwir/shared/firestore";
 import { successSchema } from "@tanwir/shared/http";
@@ -19,6 +19,8 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 
   return fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store" });
 }
+
+export const emptyResponseSchema = z.object({});
 
 export class ApiRequestError extends Error {
   constructor(

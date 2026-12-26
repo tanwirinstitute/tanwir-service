@@ -1,87 +1,21 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { z } from "zod";
-import { emailSendSummarySchema, type EmailSendSummary } from "@tanwir/shared/types/email";
-import { errorMessage } from "@tanwir/shared/errors";
-import { apiRequest } from "@/lib/tanwirApiClient";
-import { createListStore, useListStore } from "@/lib/listStore";
-import {
-  Alert,
-  Button,
-  EmptyState,
-  ErrorState,
-  Hint,
-  Label,
-  Loading,
-} from "@/components/ui";
+import { formatDateTime } from "@/lib/format";
+import { Alert, Button, EmptyState, ErrorState, Hint, Label, Loading } from "@/components/ui";
+import { useSendHistory } from "../_lib/useSendHistory";
 
-type SendSummary = EmailSendSummary;
-
-const historyResponseSchema = z.object({ sends: z.array(emailSendSummarySchema) });
-
-const retryResultSchema = z.object({
-  sendId: z.string(),
-  sent: z.number(),
-  failed: z.number(),
-  attempted: z.number(),
-});
-type RetryResult = z.infer<typeof retryResultSchema>;
-
-const historyStore = createListStore(async () => (await apiRequest("/api/email/history", historyResponseSchema)).sends);
-const load = () => historyStore.reload({ clearDataOnError: true });
-
-function formatWhen(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-export default function SendHistory({ refreshKey }: { refreshKey: number }) {
-  const { data: sends, loading, error } = useListStore<SendSummary[]>(historyStore, refreshKey);
-  const [expanded, setExpanded] = useState<string | null>(null);
-
-  const [retryTarget, setRetryTarget] = useState<SendSummary | null>(null);
-  const [retrying, setRetrying] = useState(false);
-  const [retryError, setRetryError] = useState<string | null>(null);
-  const [retryResult, setRetryResult] = useState<RetryResult | null>(null);
-
-  const runRetry = useCallback(async () => {
-    if (!retryTarget) return;
-    setRetrying(true);
-    setRetryError(null);
-    try {
-      const data = await apiRequest("/api/email/retry", retryResultSchema, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sendId: retryTarget.id }),
-      });
-      setRetryResult(data);
-      await load();
-    } catch (err) {
-      setRetryError(errorMessage(err));
-    } finally {
-      setRetrying(false);
-    }
-  }, [retryTarget]);
-
-  const closeRetry = useCallback(() => {
-    setRetryTarget(null);
-    setRetryError(null);
-    setRetryResult(null);
-    setRetrying(false);
-  }, []);
+export default function SendHistory() {
+  const { sends, loading, error, refresh: load, expanded, toggle, retry, openRetry, closeRetry, runRetry } = useSendHistory();
+  const retryTarget = retry?.target ?? null;
+  const retryResult = retry?.phase === "done" ? retry.result : null;
+  const retrying = retry?.phase === "retrying";
+  const retryError = retry?.phase === "confirm" ? retry.error : null;
 
   return (
     <div className="ec-panel ec-history">
       <div className="ec-history-head">
         <Label>Recent sends</Label>
-        <Button size="sm" onClick={load} loading={loading}>
+        <Button size="sm" onClick={() => void load()} loading={loading}>
           {loading ? "Refreshing…" : "Refresh"}
         </Button>
       </div>
@@ -91,7 +25,7 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
         <ErrorState
           title="Couldn't load send history"
           action={
-            <Button block onClick={load} loading={loading}>
+            <Button block onClick={() => void load()} loading={loading}>
               Try again
             </Button>
           }
@@ -112,13 +46,13 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
                 <button
                   type="button"
                   className="ec-history-row"
-                  onClick={() => setExpanded(isOpen ? null : s.id)}
+                  onClick={() => toggle(s.id)}
                   aria-expanded={isOpen}
                 >
                   <span className="ec-history-main">
                     <span className="ec-history-subject">{s.subject || "(no subject)"}</span>
                     <span className="ec-history-meta">
-                      {formatWhen(s.createdAt)} · {s.audienceLabel}
+                      {formatDateTime(s.createdAt, { year: true })} · {s.audienceLabel}
                       {s.retryOf ? " · retry" : ""}
                       {s.createdBy.email ? ` · ${s.createdBy.email}` : ""}
                     </span>
@@ -155,11 +89,7 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
                         <Button
                           variant="primary"
                           size="sm"
-                          onClick={() => {
-                            setRetryResult(null);
-                            setRetryError(null);
-                            setRetryTarget(s);
-                          }}
+                          onClick={() => openRetry(s)}
                           disabled={s.failedRecipients.length === 0}
                         >
                           Retry {s.failedRecipients.length} failed
@@ -214,7 +144,7 @@ export default function SendHistory({ refreshKey }: { refreshKey: number }) {
                   <Button onClick={closeRetry} disabled={retrying}>
                     Cancel
                   </Button>
-                  <Button variant="primary" onClick={runRetry} loading={retrying}>
+                  <Button variant="primary" onClick={() => void runRetry()} loading={retrying}>
                     {retrying ? "Retrying…" : "Retry now"}
                   </Button>
                 </div>
