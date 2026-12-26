@@ -3,5 +3,8 @@
   publish = "admin/.next"
   ignore = "[ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- admin packages package.json package-lock.json"
 
+[build.environment]
+  SECRETS_SCAN_OMIT_KEYS = "NEXT_PUBLIC_NEW_RELIC_BROWSER_LICENSE_KEY,NEXT_PUBLIC_NEW_RELIC_APPLICATION_ID,NEXT_PUBLIC_NEW_RELIC_ACCOUNT_ID,NEXT_PUBLIC_NEW_RELIC_TRUST_KEY"
+
 [[plugins]]
   package = "@netlify/plugin-nextjs"
