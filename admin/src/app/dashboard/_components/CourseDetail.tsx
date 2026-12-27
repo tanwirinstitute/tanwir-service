@@ -1,5 +1,5 @@
 import { Button, IconCheck, Table } from "@/components/ui";
-import { courseLabel } from "@tanwir/shared/courseDisplay";
+import { courseLabelParts } from "@tanwir/shared/courseDisplay";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { courseDetail, pickupKey, type SessionEntry, type StudentView } from "../_lib/dashboard";
@@ -22,11 +22,23 @@ function CourseSessionRow({
 }) {
   const { course } = entry;
   const registeredNames = enrolleeNames(course.formResponses);
+  const parts = courseLabelParts(course.productName, course.variantOptions);
 
   return (
     <tr>
+      <td className="col-academic-year" data-label="Academic year">{course.academicYear}</td>
       <td className="col-course-name" data-label="Course">
-        {courseLabel(course.productName, course.variantOptions, entry.semester, course.academicYear)}
+        {parts.course}
+        {registeredNames.length > 0 && (
+          <div className="course-enrollees" title="Names entered at checkout — may differ from the purchasing account">
+            {registeredNames.length > 1 ? "Registered: " : "For: "}
+            {registeredNames.join(", ")}
+          </div>
+        )}
+      </td>
+      <td className="col-section" data-label="Section">{parts.section ?? "—"}</td>
+      <td className="col-session" data-label="Session">
+        {entry.semester}
         {entry.derived && (
           <span
             className="term-derived-badge"
@@ -34,12 +46,6 @@ function CourseSessionRow({
           >
             Full Year
           </span>
-        )}
-        {registeredNames.length > 0 && (
-          <div className="course-enrollees" title="Names entered at checkout — may differ from the purchasing account">
-            {registeredNames.length > 1 ? "Registered: " : "For: "}
-            {registeredNames.join(", ")}
-          </div>
         )}
       </td>
       <td className="col-detail" data-label="Details">{courseDetail(course) || "—"}</td>
@@ -77,7 +83,10 @@ export function CourseDetail({
         <Table nested>
           <thead>
             <tr>
+              <th>Academic year</th>
               <th>Course</th>
+              <th>Section</th>
+              <th>Session</th>
               <th>Details</th>
               <th>Purchased</th>
               <th>Materials</th>
