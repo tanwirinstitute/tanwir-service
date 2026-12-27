@@ -1,8 +1,7 @@
 import { Button, IconCheck, Table } from "@/components/ui";
-import { courseLabelParts } from "@tanwir/shared/courseDisplay";
 import { enrolleeNames } from "@/lib/enrolleeNames";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { courseDetail, pickupKey, type SessionEntry, type StudentView } from "../_lib/dashboard";
+import { courseColumns, courseDetail, pickupKey, type SessionEntry, type StudentView } from "../_lib/dashboard";
 
 function pickupLabel(entry: SessionEntry, isPending: boolean): string {
   if (isPending) return "Saving…";
@@ -22,7 +21,7 @@ function CourseSessionRow({
 }) {
   const { course } = entry;
   const registeredNames = enrolleeNames(course.formResponses);
-  const parts = courseLabelParts(course.productName, course.variantOptions);
+  const parts = courseColumns(course);
 
   return (
     <tr>

@@ -1,6 +1,6 @@
 import { ACTIVE_REGISTRATION_ACADEMIC_YEAR, isAcademicYearAtOrAfter } from "@tanwir/shared/academicTerm";
 import { courseGroupName } from "@tanwir/shared/coursePrograms";
-import { courseGender } from "@tanwir/shared/courseDisplay";
+import { courseGender, courseLabelParts, type CourseLabelParts } from "@tanwir/shared/courseDisplay";
 import type { DatasetRow } from "@/lib/adminDataClient";
 import { groupBy, matchesQuery, uniqueSorted } from "@/lib/collections";
 import { courseSessionEntries, semesterRank, type CourseSessionEntry } from "@/lib/courseSessions";
@@ -127,6 +127,13 @@ export function studentSummary(student: StudentView): { needsPickup: boolean; ge
 
 export function pickupKey(studentId: string, entry: SessionEntry): string {
   return `${studentId}/${entry.course.id}/${entry.semester}`;
+}
+
+const JOURNEY_SECTION = "Post-Grad";
+
+export function courseColumns(course: CourseRow): CourseLabelParts {
+  const parts = courseLabelParts(course.productName, course.variantOptions);
+  return parts.course === "The Journey" ? { ...parts, section: JOURNEY_SECTION } : parts;
 }
 
 const LABELED_VARIANT_OPTIONS = new Set(["Plan", "Section", "Year", "Gender"]);
