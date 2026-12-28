@@ -1,3 +1,4 @@
+import { emailLayoutSchema } from "@tanwir/shared/types/email";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateUser } from "@/lib/auth";
 import { z } from "zod";
@@ -15,6 +16,7 @@ const requiredText = z
 const recordSendRequestSchema = z.object({
   subject: requiredText,
   bodyHtml: requiredText,
+  layout: emailLayoutSchema,
   audienceLabel: requiredText,
   recipients: z.array(historyRecipientSchema, { error: "recipients is required" }).min(1, "recipients is required"),
 });
@@ -48,6 +50,7 @@ export async function POST(request: NextRequest) {
       createdBy: { uid: session.uid, email: session.email, name: session.name },
       subject: body.subject,
       bodyHtml: body.bodyHtml,
+      layout: body.layout,
       audienceLabel: body.audienceLabel,
       recipients: body.recipients,
     });

@@ -16,7 +16,11 @@ export default function TemplateControls({ templates, canCompose }: { templates:
           </optgroup>
         )}
       </Select>
-      <Field label="Template name" htmlFor="ec-template-name" hint="Save the subject and message for everyone in the email console.">
+      <Select label="Email layout" value={templates.layout} onValueChange={templates.changeLayout}>
+        <option value="standard">Standard</option>
+        <option value="newsletter">Newsletter</option>
+      </Select>
+      <Field label="Template name" htmlFor="ec-template-name" hint="Save the layout, subject and message for everyone in the email console.">
         <div className="ec-actions">
           <TextInput id="ec-template-name" placeholder="Name your template" maxLength={80}
             value={templates.name} onValueChange={templates.setName} disabled={templates.saving} />

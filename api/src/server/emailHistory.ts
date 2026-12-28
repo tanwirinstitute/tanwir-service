@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/firebase";
 import { timestampSchema, type FirestoreTimestamp } from "@tanwir/shared/firestore";
 import {
+  emailLayoutSchema,
   sendStatusSchema,
   type EmailSendRecord,
   type EmailSendSummary,
@@ -20,6 +21,7 @@ export interface RecordSendInput {
   createdBy: HistoryActor;
   subject: string;
   bodyHtml: string;
+  layout: EmailSendRecord["layout"];
   audienceLabel: string;
   recipients: HistoryRecipient[];
   retryOf?: string | null;
@@ -50,6 +52,7 @@ const storedSendSchema = z.object({
     .catch({ uid: "", email: null, name: null }),
   subject: z.string().catch(""),
   bodyHtml: z.string().catch(""),
+  layout: emailLayoutSchema,
   audienceLabel: z.string().catch(""),
   totalRecipients: z.number().nullish().catch(null),
   sent: z.number().nullish().catch(null),
@@ -89,6 +92,7 @@ export async function recordEmailSend(input: RecordSendInput): Promise<string> {
       createdBy: input.createdBy,
       subject: input.subject,
       bodyHtml: input.bodyHtml,
+      layout: input.layout,
       audienceLabel: input.audienceLabel,
       totalRecipients,
       sent,
@@ -117,6 +121,7 @@ function mapRecord(id: string, data: DocumentData | undefined): EmailSendRecord 
     },
     subject: stored.subject,
     bodyHtml: stored.bodyHtml,
+    layout: stored.layout,
     audienceLabel: stored.audienceLabel,
     totalRecipients: stored.totalRecipients ?? recipients.length,
     sent,

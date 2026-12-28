@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const htmlContent = wrapBrandedEmail(original.bodyHtml);
+  const htmlContent = wrapBrandedEmail(original.bodyHtml, original.layout);
   const attempted: HistoryRecipient[] = [];
   const toSend = failed.slice(0, GMAIL_SENDS_PER_MINUTE);
   const deferred: HistoryRecipient[] = failed
@@ -89,6 +89,7 @@ export async function POST(request: NextRequest) {
     createdBy: { uid: session.uid, email: session.email, name: session.name },
     subject: original.subject,
     bodyHtml: original.bodyHtml,
+    layout: original.layout,
     audienceLabel: `${original.audienceLabel} — retry of failed`,
     recipients: [...attempted, ...deferred],
     retryOf: original.id,

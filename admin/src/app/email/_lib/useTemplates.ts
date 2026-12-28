@@ -36,7 +36,7 @@ export function useTemplates(content: EmailContent, apply: (draft: EmailContent)
     const item = value === "builtin" ? newsletter : saved.find((entry) => entry.name === value.slice(6));
     if (!item) return;
     if ((content.subject || content.bodyHtml) && !window.confirm("Replace the current subject and message?")) return;
-    apply({ subject: item.subject, bodyHtml: item === newsletter ? item.bodyHtml : cleanBody(item.bodyHtml) });
+    apply({ layout: item.layout, subject: item.subject, bodyHtml: item === newsletter ? item.bodyHtml : cleanBody(item.bodyHtml) });
     setName(item === newsletter ? "" : item.name);
     setMessage("");
   }
@@ -66,4 +66,4 @@ export function useTemplates(content: EmailContent, apply: (draft: EmailContent)
   return { saved, error, name, setName, saving, message, load, save, reload: () => templateStore.reload() };
 }
 
-export type Templates = ReturnType<typeof useTemplates>;
+export type Templates = ReturnType<typeof useTemplates> & { layout: EmailContent["layout"]; changeLayout: (value: string) => void };

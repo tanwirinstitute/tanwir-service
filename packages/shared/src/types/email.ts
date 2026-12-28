@@ -59,12 +59,16 @@ export const historyActorSchema = z.object({
 });
 export type HistoryActor = z.infer<typeof historyActorSchema>;
 
+export const emailLayoutSchema = z.enum(["standard", "newsletter"]).default("standard");
+export type EmailLayout = z.infer<typeof emailLayoutSchema>;
+
 export const emailSendRecordSchema = z.object({
   id: z.string(),
   createdAt: z.string().nullable(),
   createdBy: historyActorSchema,
   subject: z.string(),
   bodyHtml: z.string(),
+  layout: emailLayoutSchema,
   audienceLabel: z.string(),
   totalRecipients: z.number(),
   sent: z.number(),
@@ -77,7 +81,7 @@ export const emailSendRecordSchema = z.object({
 export type EmailSendRecord = z.infer<typeof emailSendRecordSchema>;
 
 export const emailSendSummarySchema = emailSendRecordSchema
-  .omit({ bodyHtml: true, recipients: true })
+  .omit({ layout: true, bodyHtml: true, recipients: true })
   .extend({ failedRecipients: z.array(historyRecipientSchema) });
 export type EmailSendSummary = z.infer<typeof emailSendSummarySchema>;
 
@@ -106,5 +110,6 @@ export const emailTemplateSchema = z.object({
   name: z.string().trim().min(1).max(80),
   subject: z.string().trim().min(1).max(500),
   bodyHtml: z.string().trim().min(1).max(200000),
+  layout: emailLayoutSchema,
 });
 export type EmailTemplate = z.infer<typeof emailTemplateSchema>;

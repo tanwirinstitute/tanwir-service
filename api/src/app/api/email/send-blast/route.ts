@@ -1,3 +1,4 @@
+import { emailLayoutSchema } from "@tanwir/shared/types/email";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateUser } from "@/lib/auth";
 import { z } from "zod";
@@ -13,6 +14,7 @@ const MAX_BATCH_SIZE = 25;
 const sendBlastRequestSchema = z.object({
   subject: z.string({ error: "subject and bodyHtml are required" }).min(1, "subject and bodyHtml are required"),
   bodyHtml: z.string({ error: "subject and bodyHtml are required" }).min(1, "subject and bodyHtml are required"),
+  layout: emailLayoutSchema,
   recipients: z
     .array(blastRecipientSchema, { error: "At least one recipient is required" })
     .min(1, "At least one recipient is required")
@@ -31,7 +33,7 @@ export async function POST(request: NextRequest) {
     const result = await sendBlastBatch({
       recipients: body.recipients,
       subject: body.subject,
-      htmlContent: wrapBrandedEmail(body.bodyHtml),
+      htmlContent: wrapBrandedEmail(body.bodyHtml, body.layout),
     });
     blastBatchCounter.add(1, { outcome: result.failed > 0 ? "partial" : "sent" });
     return NextResponse.json({ success: true, ...result });

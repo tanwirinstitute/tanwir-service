@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { audienceSchema, historyActorSchema, type Audience } from "./email";
+import { audienceSchema, emailLayoutSchema, historyActorSchema, type Audience } from "./email";
 
 export const SCHEDULED_EMAIL_STATUSES = ["scheduled", "sending", "sent", "failed"] as const;
 export const scheduledEmailStatusSchema = z.enum(SCHEDULED_EMAIL_STATUSES);
@@ -20,6 +20,7 @@ const requiredText = (field: string) => z.string({ error: `${field} is required`
 export const createScheduledEmailRequestSchema = z.object({
   subject: requiredText("subject"),
   bodyHtml: requiredText("bodyHtml"),
+  layout: emailLayoutSchema,
   audienceLabel: requiredText("audienceLabel"),
   audience: audienceSchema.refine(audienceHasFilter, "Invalid audience"),
   sendAt: z.iso.datetime({ offset: true, error: "sendAt must be an ISO date and time" }),
@@ -30,6 +31,7 @@ export const scheduledEmailSchema = z.object({
   id: z.string(),
   subject: z.string(),
   bodyHtml: z.string(),
+  layout: emailLayoutSchema,
   audienceLabel: z.string(),
   audience: audienceSchema,
   sendAt: z.string(),

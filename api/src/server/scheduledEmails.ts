@@ -5,6 +5,7 @@ import { errorMessage } from "@tanwir/shared/errors";
 import { timestampSchema, type FirestoreTimestamp } from "@tanwir/shared/firestore";
 import { isRateLimitedResult } from "@tanwir/shared/emailRateLimit";
 import {
+  emailLayoutSchema,
   audienceSchema,
   historyActorSchema,
   historyRecipientSchema,
@@ -39,6 +40,7 @@ type PendingRecipient = z.infer<typeof pendingRecipientSchema>;
 const storedScheduledEmailSchema = z.object({
   subject: z.string(),
   bodyHtml: z.string(),
+  layout: emailLayoutSchema,
   audienceLabel: z.string(),
   audience: audienceSchema,
   sendAt: timestampSchema,
@@ -83,6 +85,7 @@ function toScheduledEmail(id: string, stored: StoredScheduledEmail): ScheduledEm
     id,
     subject: stored.subject,
     bodyHtml: stored.bodyHtml,
+    layout: stored.layout,
     audienceLabel: stored.audienceLabel,
     audience: stored.audience,
     sendAt: stored.sendAt.toDate().toISOString(),
@@ -102,6 +105,7 @@ export async function createScheduledEmail(input: CreateScheduledEmailRequest, c
   const ref = await collection().add({
     subject: input.subject,
     bodyHtml: input.bodyHtml,
+    layout: input.layout,
     audienceLabel: input.audienceLabel,
     audience: input.audience,
     sendAt: Timestamp.fromDate(sendAt),
@@ -205,6 +209,7 @@ async function finish(ref: DocumentReference, stored: StoredScheduledEmail, resu
     createdBy: stored.createdBy,
     subject: stored.subject,
     bodyHtml: stored.bodyHtml,
+    layout: stored.layout,
     audienceLabel: `${stored.audienceLabel} (scheduled)`,
     recipients: results,
   });
@@ -237,7 +242,7 @@ export async function runNextScheduledBatch(now = new Date()): Promise<Scheduled
     const response = await sendBlastBatch({
       recipients: batch.map((r) => ({ email: r.email, name: r.name ?? undefined })),
       subject: stored.subject,
-      htmlContent: wrapBrandedEmail(stored.bodyHtml),
+      htmlContent: wrapBrandedEmail(stored.bodyHtml, stored.layout),
     });
     const resultByEmail = new Map(response.results.map((r) => [r.email, r]));
     for (const recipient of batch) {

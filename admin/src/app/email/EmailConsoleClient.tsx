@@ -68,7 +68,7 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
           />
           <div className="ec-side">
             <RecipientList hasSelection={audience.hasSelection} preview={preview} />
-            <EmailPreview subject={vm.subject} bodyHtml={vm.bodyHtml} />
+            <EmailPreview layout={vm.layout} subject={vm.subject} bodyHtml={vm.bodyHtml} />
           </div>
         </div>
       )}

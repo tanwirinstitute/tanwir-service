@@ -1,3 +1,4 @@
+import { emailLayoutSchema } from "@tanwir/shared/types/email";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateUser } from "@/lib/auth";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import { errorMessage } from "@tanwir/shared/errors";
 const sendTestRequestSchema = z.object({
   subject: z.string({ error: "subject and bodyHtml are required" }).min(1, "subject and bodyHtml are required"),
   bodyHtml: z.string({ error: "subject and bodyHtml are required" }).min(1, "subject and bodyHtml are required"),
+  layout: emailLayoutSchema,
 });
 
 export async function POST(request: NextRequest) {
@@ -26,7 +28,7 @@ export async function POST(request: NextRequest) {
     const result = await sendBlastBatch({
       recipients: [{ email: session.email, name: session.name ?? undefined }],
       subject: `[TEST] ${body.subject}`,
-      htmlContent: wrapBrandedEmail(body.bodyHtml),
+      htmlContent: wrapBrandedEmail(body.bodyHtml, body.layout),
     });
     return NextResponse.json({ success: true, result });
   } catch (error) {

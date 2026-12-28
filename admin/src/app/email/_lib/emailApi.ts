@@ -26,10 +26,7 @@ const retryResultSchema = z.object({
 });
 export type RetryResult = z.infer<typeof retryResultSchema>;
 
-export interface EmailContent {
-  subject: string;
-  bodyHtml: string;
-}
+export type EmailContent = Omit<EmailTemplate, "name">;
 
 const post = (body: object): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 

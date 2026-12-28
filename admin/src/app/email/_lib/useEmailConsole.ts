@@ -34,13 +34,15 @@ export function useEmailConsole(catalog: AudienceCatalog) {
   const [view, setView] = useUrlParam("view", "compose", CONSOLE_VIEWS);
   const [subject, setSubject] = useState("");
   const [bodyHtml, setBodyHtml] = useState("");
-  const content = useMemo(() => ({ subject, bodyHtml }), [subject, bodyHtml]);
+  const [layout, setLayout] = useState<EmailContent["layout"]>("standard");
+  const content = useMemo(() => ({ subject, bodyHtml, layout }), [subject, bodyHtml, layout]);
 
   const audience = useAudience(catalog);
   const preview = useRecipientPreview(audience.request);
   const { test, sendTest, resetTest } = useSendTest(content);
   const [editorVersion, setEditorVersion] = useState(0);
   const templates = useTemplates(content, (draft) => {
+    setLayout(draft.layout);
     setSubject(draft.subject);
     setBodyHtml(draft.bodyHtml);
     setEditorVersion((version) => version + 1);
@@ -56,6 +58,7 @@ export function useEmailConsole(catalog: AudienceCatalog) {
   const { reset: resetFlow } = flow;
   const startOver = useCallback(() => {
     resetFlow();
+    setLayout("standard");
     setSubject("");
     setBodyHtml("");
     resetTest();
@@ -66,7 +69,15 @@ export function useEmailConsole(catalog: AudienceCatalog) {
     canCompose && audience.hasSelection && preview.recipients !== null && preview.recipients.length > 0;
 
   return {
-    templates,
+    templates: {
+      ...templates,
+      layout,
+      changeLayout(value: string) {
+        setLayout(value === "newsletter" ? "newsletter" : "standard");
+        resetTest();
+      },
+    },
+    layout,
     editorVersion,
     view,
     setView,
