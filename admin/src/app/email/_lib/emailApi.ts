@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   blastBatchResultSchema,
+  emailTemplateSchema,
+  type EmailTemplate,
   emailSendSummarySchema,
   recipientSchema,
   type Audience,
@@ -74,3 +76,13 @@ export const scheduledStore = createListStore(
 );
 
 export const historyStore = createListStore(async () => (await apiRequest("/api/email/history", historyResponseSchema)).sends);
+
+const templatesResponse = z.object({ templates: z.array(emailTemplateSchema) });
+
+export const templateStore = createListStore(
+  async () => (await apiRequest("/api/email/templates", templatesResponse)).templates
+);
+
+export async function saveTemplate(template: EmailTemplate, overwrite: boolean) {
+  await apiRequest("/api/email/templates", emptyResponseSchema, post({ ...template, overwrite }));
+}

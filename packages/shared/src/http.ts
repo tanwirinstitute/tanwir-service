@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonValueSchema, type JsonValue } from "./firestore";
 
@@ -8,7 +8,7 @@ export function badRequest(message: string): NextResponse {
   return NextResponse.json({ success: false, message }, { status: 400 });
 }
 
-async function readJson(request: NextRequest): Promise<JsonValue | undefined> {
+async function readJson(request: Request): Promise<JsonValue | undefined> {
   const text = await request.text();
   if (!text.trim()) return undefined;
   try {
@@ -19,7 +19,7 @@ async function readJson(request: NextRequest): Promise<JsonValue | undefined> {
 }
 
 export async function parseBody<S extends z.ZodType>(
-  request: NextRequest,
+  request: Request,
   schema: S,
   options: { invalidMessage?: string; emptyBody?: JsonValue } = {}
 ): Promise<ParsedBody<z.output<S>>> {

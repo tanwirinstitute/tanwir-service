@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Button, IconButton, type IconProps } from "@/components/ui";
 
 function IconBold({ className }: IconProps) {
@@ -100,6 +100,7 @@ interface RichTextEditorProps {
 }
 
 export default function RichTextEditor({ initialHtml, onChange }: RichTextEditorProps) {
+  const [seed] = useState(() => initialHtml ? { __html: initialHtml } : undefined);
   const editorRef = useRef<HTMLDivElement>(null);
 
   const emitChange = useCallback(() => {
@@ -170,7 +171,7 @@ export default function RichTextEditor({ initialHtml, onChange }: RichTextEditor
         suppressContentEditableWarning
         onInput={emitChange}
         onBlur={emitChange}
-        dangerouslySetInnerHTML={initialHtml ? { __html: initialHtml } : undefined}
+        dangerouslySetInnerHTML={seed}
         data-placeholder="Write the email…"
       />
     </div>

@@ -101,3 +101,10 @@ export const blastBatchResultSchema = z.object({
   results: z.array(blastRecipientResultSchema),
 });
 export type BlastBatchResult = z.infer<typeof blastBatchResultSchema>;
+
+export const emailTemplateSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  subject: z.string().trim().min(1).max(500),
+  bodyHtml: z.string().trim().min(1).max(200000),
+});
+export type EmailTemplate = z.infer<typeof emailTemplateSchema>;

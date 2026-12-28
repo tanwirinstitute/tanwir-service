@@ -49,6 +49,9 @@ export default function EmailConsoleClient({ adminEmail, courses, sections, even
       ) : (
         <div className="ec-layout">
           <ComposeForm
+            templates={vm.templates}
+            editorVersion={vm.editorVersion}
+            bodyHtml={vm.bodyHtml}
             audienceFields={<AudiencePicker audience={audience} />}
             subject={vm.subject}
             onSubjectChange={vm.setSubject}

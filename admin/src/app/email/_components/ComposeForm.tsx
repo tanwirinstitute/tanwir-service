@@ -1,9 +1,14 @@
+import type { Templates } from "../_lib/useTemplates";
+import TemplateControls from "./TemplateControls";
 import type { ReactNode } from "react";
 import { Alert, Button, Field, Stack, TextInput } from "@/components/ui";
 import type { TestState } from "../_lib/useEmailConsole";
 import RichTextEditor from "./RichTextEditor";
 
 interface Props {
+  templates: Templates;
+  editorVersion: number;
+  bodyHtml: string;
   audienceFields: ReactNode;
   subject: string;
   onSubjectChange: (value: string) => void;
@@ -20,6 +25,9 @@ interface Props {
 }
 
 export default function ComposeForm({
+  templates,
+  editorVersion,
+  bodyHtml,
   audienceFields,
   subject,
   onSubjectChange,
@@ -38,6 +46,7 @@ export default function ComposeForm({
     <Stack gap="lg" className="ec-panel">
       <Stack gap="lg">
         {audienceFields}
+        <TemplateControls templates={templates} canCompose={canCompose} />
 
         <Field label="Subject" htmlFor="ec-subject">
           <TextInput id="ec-subject" value={subject} onValueChange={onSubjectChange} placeholder="Subject line" />
@@ -47,7 +56,7 @@ export default function ComposeForm({
           label="Message"
           hint="Use the name tag to insert each recipient's first/last name where you want a personalized greeting."
         >
-          <RichTextEditor onChange={onBodyChange} />
+          <RichTextEditor key={editorVersion} initialHtml={bodyHtml} onChange={onBodyChange} />
         </Field>
       </Stack>
 

@@ -6,6 +6,7 @@ import { useUrlParam } from "@/lib/useUrlState";
 import { sendTestEmail, type EmailContent } from "./emailApi";
 import { useAudience, type AudienceCatalog } from "./useAudience";
 import { useRecipientPreview } from "./useRecipientPreview";
+import { useTemplates } from "./useTemplates";
 import { useSendFlow } from "./useSendFlow";
 
 export type ConsoleView = "compose" | "history";
@@ -38,6 +39,13 @@ export function useEmailConsole(catalog: AudienceCatalog) {
   const audience = useAudience(catalog);
   const preview = useRecipientPreview(audience.request);
   const { test, sendTest, resetTest } = useSendTest(content);
+  const [editorVersion, setEditorVersion] = useState(0);
+  const templates = useTemplates(content, (draft) => {
+    setSubject(draft.subject);
+    setBodyHtml(draft.bodyHtml);
+    setEditorVersion((version) => version + 1);
+    resetTest();
+  });
   const flow = useSendFlow({
     content,
     recipients: preview.recipients,
@@ -58,6 +66,8 @@ export function useEmailConsole(catalog: AudienceCatalog) {
     canCompose && audience.hasSelection && preview.recipients !== null && preview.recipients.length > 0;
 
   return {
+    templates,
+    editorVersion,
     view,
     setView,
     subject,
